@@ -87,7 +87,7 @@
 // | Dado: fotografia desfocada (sem sugestao)    | AplicarSugestaoFoto(produtorId, SemSugestao)                              |
 // | Quando: confirma produto e quantidade        | ConfirmarOuCorrigirProdutoEQuantidade(produtorId, prod, qtd)              |
 // | Quando: altera produto/quantidade (US-02)    | ConfirmarOuCorrigirProdutoEQuantidade(produtorId, "laranjas", 12)         |
-// | Quando: indica produto/qtd a mao (US-01.2)   | DefinirProdutoEQuantidadeManual(produtorId, prod, qtd)                    |
+// | Quando: indica produto/qtd a mao (US-01.2)   | ConfirmarOuCorrigirProdutoEQuantidade(produtorId, prod, qtd)              |
 // | Quando: define preco 1,20 EUR / 0,00 EUR     | DefinirPreco(produtorId, 120) / DefinirPreco(produtorId, 0)               |
 // | Quando: escreve preco negativo               | DefinirPreco(produtorId, -10) -> ErroAnuncio.PrecoInvalido                |
 // | Quando: escolhe Quinta / Ponto / Entrega     | DefinirRecolhaEValidade(produtorId, modo, permiteEnt, taxa, ate)          |
@@ -97,11 +97,12 @@
 // | Quando: produtor retira anuncio (US-12)      | RetirarAnuncio(produtorId, anuncioId)                                     |
 // | Quando: passa a data limite (US-13.4)        | AvancarRelogioEExpirar(horas)                                             |
 // | Entao: anuncio visivel aos compradores       | ensures AnuncioVisivelACompradores(anuncios[id], relogioAtual)            |
-// | Entao: anuncio aparece como oferta (0 EUR)   | ensures EOfertaGratuita(anuncios[id].precoCentimos)                       |
+// | Entao: ve confirmacao "Anuncio publicado"    | ensures ok && erro == SemErro && anuncioId == Some(id) && estado == Ativo |
+// | Entao: oferta (0 EUR) / sem pagamento        | ensures EOfertaGratuita(anuncios[id].precoCentimos)                       |
 // | Entao: mantem o que ja tinha preenchido      | ensures rascunhos == old(rascunhos) (quando SemSugestao)                  |
 // | Entao: pede qtd > 0 e nao avanca             | ensures !ok && erro == QuantidadeInvalida && estado inalterado            |
 // | Entao: preco >= 0                            | ensures !ok && erro == PrecoInvalido && estado inalterado                 |
-// | Entao: guardado como "por enviar"            | ensures anuncios[id].estado == PorEnviar && !AnuncioVisivelACompradores   |
+// | Entao: guardado "por enviar" + aviso rede    | ensures ok && erro == SemErro && estado == PorEnviar && !visivel          |
 // | Entao: outros anuncios nao alterados (UC01)  | ensures forall k :: k in old(anuncios) ==> anuncios[k] == old(anuncios)[k]|
 // ============================================================================
 
@@ -759,8 +760,9 @@ module WasteMeNotSpec {
     function VerificarProdutorAutenticado(uid: UtilizadorId): ErroAnuncio
       reads this
     {
-      if uid !in utilizadores || uid !in sessoesAtivas then SessaoNaoIniciada
+      if uid !in utilizadores then SessaoNaoIniciada
       else if utilizadores[uid].estadoConta != Ativa then ContaSuspensa
+      else if uid !in sessoesAtivas then SessaoNaoIniciada
       else if utilizadores[uid].papel != Produtor then UtilizadorNaoProdutor
       else SemErro
     }
@@ -1759,7 +1761,7 @@ module WasteMeNotSpec {
   // (definir recolha e preco ANTES de indicar produto e quantidade)
   method Test_Cenario10_OrdemAlternativaPassosWhen()
   {
-    // Given: dois produtores equivalentes em duas instancias de sistema
+    // Given: Antonio tem sessao iniciada e vai preencher os passos por ordem alternativa
     var sys := new WasteMeNot(10);
     sys.RegistarUtilizador("antonio", "Antonio", Produtor, "Quinta do Vale");
     sys.IniciarSessao("antonio");
@@ -1883,6 +1885,42 @@ module WasteMeNotSpec {
     assert id !in visiveis;
   }
 
+  // Cenario 13 (Negativos de autorizacao, produto vazio e terminar sessao):
+  // garante que outro produtor nao pode retirar anuncios alheios, que produto
+  // vazio e recusado e que terminar sessao volta a bloquear operacoes (UC14)
+  method Test_Cenario13_Seguranca_AutorizacaoProdutoVazioESessao()
+  {
+    // Given: dois produtores autenticados (Antonio e Manuel); Antonio publica um anuncio
+    var sys := new WasteMeNot(10);
+    sys.RegistarUtilizador("antonio", "Antonio", Produtor, "Quinta do Vale");
+    sys.RegistarUtilizador("manuel", "Manuel", Produtor, "Quinta da Serra");
+    sys.IniciarSessao("antonio");
+    sys.IniciarSessao("manuel");
+
+    // Negativo: nome de produto vazio e recusado com ProdutoInvalido
+    var okVazio, errVazio := sys.ConfirmarOuCorrigirProdutoEQuantidade("antonio", "", 5);
+    assert !okVazio && errVazio == ProdutoInvalido;
+
+    var _, _ := sys.ConfirmarOuCorrigirProdutoEQuantidade("antonio", "laranjas", 8);
+    var _, _ := sys.DefinirPreco("antonio", 100);
+    var _, _ := sys.DefinirRecolhaEValidade("antonio", NaQuinta, false, 0, 34);
+    var okPub, _, idOpt := sys.PublicarAnuncio("antonio", true);
+    assert okPub && idOpt.Some?;
+    var id := idOpt.value;
+
+    // When: Manuel tenta retirar o anuncio que pertence a Antonio
+    var okAlheio, errAlheio := sys.RetirarAnuncio("manuel", id);
+    // Then: rejeitado com NaoEProprietario e anuncio de Antonio permanece Ativo
+    assert !okAlheio && errAlheio == NaoEProprietario;
+    assert sys.anuncios[id].estado == Ativo;
+
+    // When: Antonio termina sessao e tenta definir novo preco
+    sys.TerminarSessao("antonio");
+    var okPosLogout, errPosLogout := sys.DefinirPreco("antonio", 90);
+    // Then: operacao bloqueada por falta de sessao (UC14)
+    assert !okPosLogout && errPosLogout == SessaoNaoIniciada;
+  }
+
   // ==========================================================================
   // 7. PONTO DE ENTRADA EXECUTAVEL: Main()
   // ==========================================================================
@@ -1901,7 +1939,8 @@ module WasteMeNotSpec {
     Test_Cenario11a_Conflito_RetirarAnuncioComEncomendaAtiva();
     Test_Cenario11b_RetirarAnuncioSemEncomendas_E_GarantiaMinima();
     Test_Cenario12_Negativos_SessaoPapelEExpiracao();
-    print "Waste me Not (UC01 Criar Anuncio): todos os 13 cenarios BDD executados e verificados com sucesso!\n";
+    Test_Cenario13_Seguranca_AutorizacaoProdutoVazioESessao();
+    print "Waste me Not (UC01 Criar Anuncio): todos os 14 cenarios BDD executados e verificados com sucesso!\n";
   }
 }
 

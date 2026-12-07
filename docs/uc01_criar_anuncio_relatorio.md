@@ -82,21 +82,21 @@ O ficheiro [`src/WasteMeNot.dfy`](../src/WasteMeNot.dfy) foi verificado estatica
 
 ```text
 $ dafny verify src/WasteMeNot.dfy
-Dafny program verifier finished with 49 verified, 0 errors
+Dafny program verifier finished with 50 verified, 0 errors
 
 $ dafny translate py --include-runtime src/WasteMeNot.dfy
 $ python WasteMeNot-py/__main__.py
-Waste me Not (UC01 Criar Anuncio): todos os 13 cenarios BDD executados e verificados com sucesso!
+Waste me Not (UC01 Criar Anuncio): todos os 14 cenarios BDD executados e verificados com sucesso!
 ```
 
 **Falhas de verificação detetadas pelo provador como *feedback* de especificação (Semana 12):**
-Durante o desenvolvimento da prova, o verificador Dafny identificou quatro lacunas subtis de especificação antes de atingir `49 verified, 0 errors`:
+Durante o desenvolvimento da prova, o verificador Dafny identificou quatro lacunas subtis de especificação antes de atingir `50 verified, 0 errors`:
 1. **Ordem de boa-formação em pós-condições (`DescartarAnuncioOffline` e `RetirarAnuncio`):** o acesso `anuncios[anuncioId]` surgia antes de `anuncioId in anuncios`, exigindo guarda explícita de domínio antes da indexação do mapa.
 2. **Enquadramento (*framing*) de ciclo `while` sob `modifies this` (`AvancarRelogioEExpirar`):** o provador assinalou que, sem invariantes de fronteira explícitos no ciclo (ex.: `invariant utilizadores == old(utilizadores)`), um ciclo num método com `modifies this` pode arbitrariamente alterar qualquer campo de `this`.
 3. **Contratos parciais de atualização de mapa e testemunha existencial:** `RegistarUtilizador`, `CriarEncomendaPendente` e os passos do rascunho precisaram de pós-condições exatas de atualização de mapa (`m == old(m)[k := v]`) e de uma testemunha `assert` explícita para o quantificador existencial de `TemEncomendasAtivas`.
-4. **Explosão de *E-matching* num cenário excessivamente longo:** um teste único com 15 chamadas mutáveis consecutivas excedeu o limite de tempo do Z3 (31 s); dividi-lo nos dois critérios distintos do D2 (`US-12.3` e `US-12.2` + Garantia Mínima) eliminou o *timeout* e verificou todos os 49 alvos em 36 s.
+4. **Explosão de *E-matching* num cenário excessivamente longo:** um teste único com 15 chamadas mutáveis consecutivas excedeu o limite de tempo do Z3 (31 s); dividi-lo nos dois critérios distintos do D2 (`US-12.3` e `US-12.2` + Garantia Mínima) eliminou o *timeout* e verificou todos os alvos em ~20 s.
 
-### 2.2 Resumo dos 13 Cenários Executáveis com `assert`
+### 2.2 Resumo dos 14 Cenários Executáveis com `assert`
 
 | Método de Teste em `src/WasteMeNot.dfy` | Tipo | Cenário BDD / Regra Verificada |
 | :--- | :--- | :--- |
@@ -113,6 +113,7 @@ Durante o desenvolvimento da prova, o verificador Dafny identificou quatro lacun
 | `Test_Cenario11a_Conflito_RetirarAnuncioComEncomendaAtiva` | Conflito / Negativo | `US-12.3` (conflito com encomenda `Pendente`): tentativa de retirar anúncio com encomenda ativa é bloqueada (`EncomendasAtivasExistentes`) e mantém estado `Ativo`. |
 | `Test_Cenario11b_RetirarAnuncioSemEncomendas_E_GarantiaMinima` | Positivo + Frame | `US-12.2` e Garantia Mínima `UC01`: publicar 2.º anúncio preserva intacto o 1.º; retirar anúncio sem encomendas transita-o para `Retirado` (invisível). |
 | `Test_Cenario12_Negativos_SessaoPapelEExpiracao` | Negativos + Ciclo | `UC14` + `US-13.4`: rejeita produtor sem sessão (`SessaoNaoIniciada`), comprador (`UtilizadorNaoProdutor`) e data limite `<= relogioAtual`; avança relógio e prova transição automática para `Expirado`. |
+| `Test_Cenario13_Seguranca_AutorizacaoProdutoVazioESessao` | Negativos / Autorização | `UC01` + `UC14` + `US-12`: rejeita produto vazio (`ProdutoInvalido`), impede outro produtor de retirar anúncio alheio (`NaoEProprietario`) e verifica bloqueio imediato após `TerminarSessao`. |
 
 ---
 
