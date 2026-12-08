@@ -277,6 +277,18 @@ module WasteMeNotSpec {
     | RascunhoExpirado
     | EncomendasAtivasExistentes
 
+  // Codigos de resultado/erro de UC10 (Avaliar — Simao Carvalho).
+  // Prefixo "Av" evita colisao de nomes de construtores com ErroAnuncio.
+  datatype ErroAvaliacao =
+    | AvOk
+    | AvSessaoNaoIniciada
+    | AvEncomendaInexistente
+    | AvEncomendaNaoEntregue
+    | AvNaoParticipante
+    | AvAutoAvaliacao
+    | AvNotaInvalida
+    | AvDuplicada
+
   // ==========================================================================
   // 2. PREDICADOS DE REGRAS DE NEGOCIO (PARTILHADOS POR ESPECIFICACAO E CODIGO)
   // ==========================================================================
@@ -1494,6 +1506,198 @@ module WasteMeNotSpec {
     //   - UC15 (Joao): ProporPreco(...), EnviarContraproposta(...),
     //     AceitarProposta(...), RejeitarProposta(...) sobre `negociacoes`,
     //     preservando [I9].
+
+    // ========================================================================
+    // 5a. UC10 — AVALIAR (SIMAO CARVALHO)
+    //     Contratos (requires/ensures/frame) + Implementacao Verificada
+    // ========================================================================
+    // Cenarios BDD cobertos (D2, UC10-avaliar.md): fluxo principal (produtor),
+    // avaliar o transportador, produtor avalia o comprador, desistir antes de
+    // submeter, encomenda nao entregue, avaliacao sem nota.
+    // Fora do modelo (omissao deliberada): avaliar a frescura do produto
+    // (extensao 2b), pois o modelo base so representa estrelas entre pessoas.
+
+    // Ja existe uma avaliacao do mesmo avaliador ao mesmo avaliado nesta encomenda?
+    predicate JaAvaliou(eid: EncomendaId, avaliadorId: UtilizadorId, avaliadoId: UtilizadorId)
+      reads this
+    {
+      exists avid :: avid in avaliacoes &&
+        avaliacoes[avid].encomendaId == eid &&
+        avaliacoes[avid].avaliadorId == avaliadorId &&
+        avaliacoes[avid].avaliadoId == avaliadoId
+    }
+
+    // Diagnostico unico e ordenado de UC10: devolve o primeiro motivo pelo qual
+    // a avaliacao seria recusada, ou AvOk se pode ser registada. Usado nos
+    // contratos de RegistarAvaliacao para especificar todos os cenarios de excecao.
+    function DiagnosticoAvaliacao(
+      avaliadorId: UtilizadorId,
+      avaliadoId: UtilizadorId,
+      eid: EncomendaId,
+      nota: int
+    ): ErroAvaliacao
+      reads this
+    {
+      if avaliadorId !in sessoesAtivas then AvSessaoNaoIniciada
+      else if eid !in encomendas then AvEncomendaInexistente
+      else if encomendas[eid].estado != Entregue then AvEncomendaNaoEntregue
+      else if !ParticipouNaEncomenda(avaliadorId, encomendas[eid]) ||
+              !ParticipouNaEncomenda(avaliadoId, encomendas[eid]) then AvNaoParticipante
+      else if avaliadorId == avaliadoId then AvAutoAvaliacao
+      else if !NotaEstrelasValida(nota) then AvNotaInvalida
+      else if JaAvaliou(eid, avaliadorId, avaliadoId) then AvDuplicada
+      else AvOk
+    }
+
+    // ------------------------------------------------------------------------
+    // Auxiliares de ciclo de vida da encomenda (apoio a UC10: so se avalia
+    // depois de a encomenda estar Entregue).
+    // ------------------------------------------------------------------------
+
+    // Atribui um transportador a uma encomenda ainda ativa (Contexto do BDD:
+    // "encomenda da Teresa ao Antonio, entregue pelo Rui").
+    method AtribuirTransportador(eid: EncomendaId, tid: UtilizadorId)
+      requires Valid()
+      requires eid in encomendas && EncomendaAtiva(encomendas[eid])
+      requires encomendas[eid].transportadorId.None?
+      requires tid in utilizadores && utilizadores[tid].papel == Transporte
+      modifies this
+      ensures Valid()
+      ensures encomendas == old(encomendas)[eid := old(encomendas)[eid].(transportadorId := Some(tid))]
+      // Frame conditions
+      ensures relogioAtual == old(relogioAtual)
+      ensures utilizadores == old(utilizadores)
+      ensures sessoesAtivas == old(sessoesAtivas)
+      ensures anuncios == old(anuncios)
+      ensures ordemAnuncios == old(ordemAnuncios)
+      ensures rascunhos == old(rascunhos)
+      ensures avaliacoes == old(avaliacoes)
+      ensures negociacoes == old(negociacoes)
+      ensures proximoAnuncioId == old(proximoAnuncioId)
+      ensures proximaEncomendaId == old(proximaEncomendaId)
+      ensures proximaAvaliacaoId == old(proximaAvaliacaoId)
+      ensures proximaNegociacaoId == old(proximaNegociacaoId)
+    {
+      encomendas := encomendas[eid := encomendas[eid].(transportadorId := Some(tid))];
+    }
+
+    // Pendente -> Confirmada.
+    method MarcarEncomendaConfirmada(eid: EncomendaId)
+      requires Valid()
+      requires eid in encomendas && encomendas[eid].estado == Pendente
+      modifies this
+      ensures Valid()
+      ensures encomendas == old(encomendas)[eid := old(encomendas)[eid].(estado := Confirmada)]
+      // Frame conditions
+      ensures relogioAtual == old(relogioAtual)
+      ensures utilizadores == old(utilizadores)
+      ensures sessoesAtivas == old(sessoesAtivas)
+      ensures anuncios == old(anuncios)
+      ensures ordemAnuncios == old(ordemAnuncios)
+      ensures rascunhos == old(rascunhos)
+      ensures avaliacoes == old(avaliacoes)
+      ensures negociacoes == old(negociacoes)
+      ensures proximoAnuncioId == old(proximoAnuncioId)
+      ensures proximaEncomendaId == old(proximaEncomendaId)
+      ensures proximaAvaliacaoId == old(proximaAvaliacaoId)
+      ensures proximaNegociacaoId == old(proximaNegociacaoId)
+    {
+      encomendas := encomendas[eid := encomendas[eid].(estado := Confirmada)];
+    }
+
+    // Confirmada -> Entregue (pre-condicao de qualquer avaliacao, [I8]).
+    method MarcarEncomendaEntregue(eid: EncomendaId)
+      requires Valid()
+      requires eid in encomendas && encomendas[eid].estado == Confirmada
+      modifies this
+      ensures Valid()
+      ensures encomendas == old(encomendas)[eid := old(encomendas)[eid].(estado := Entregue)]
+      // Frame conditions
+      ensures relogioAtual == old(relogioAtual)
+      ensures utilizadores == old(utilizadores)
+      ensures sessoesAtivas == old(sessoesAtivas)
+      ensures anuncios == old(anuncios)
+      ensures ordemAnuncios == old(ordemAnuncios)
+      ensures rascunhos == old(rascunhos)
+      ensures avaliacoes == old(avaliacoes)
+      ensures negociacoes == old(negociacoes)
+      ensures proximoAnuncioId == old(proximoAnuncioId)
+      ensures proximaEncomendaId == old(proximaEncomendaId)
+      ensures proximaAvaliacaoId == old(proximaAvaliacaoId)
+      ensures proximaNegociacaoId == old(proximaNegociacaoId)
+    {
+      encomendas := encomendas[eid := encomendas[eid].(estado := Entregue)];
+    }
+
+    // ------------------------------------------------------------------------
+    // UC10 — Registar uma avaliacao (fluxo principal e variantes de ator)
+    // ------------------------------------------------------------------------
+    // Cenario 1 (BDD): "Quando a Teresa escolhe a encomenda e o participante
+    //   'Antonio' / E da a nota de 5 estrelas ... / E submete a avaliacao /
+    //   Entao a avaliacao fica registada, associada ao Antonio, a Teresa e a
+    //   encomenda / E a media publica de estrelas do Antonio e atualizada"
+    // Cenarios 2 e 3 (BDD): mesmo metodo com avaliado Rui (transportador) ou
+    //   com o Antonio (produtor) a avaliar a Teresa (comprador).
+    // Cenario 6 (BDD): "encomenda Confirmada -> a aplicacao nao deixa" -> AvEncomendaNaoEntregue.
+    // Cenario 7 (BDD): "sem nota de 1 a 5 estrelas -> pede nota" -> AvNotaInvalida.
+    // Cenario 5 (BDD): desistir antes de submeter = nao chamar o metodo; nada muda.
+    // Garantia minima: se for recusada, NENHUM estado e alterado.
+    // Garantia de sucesso: exatamente uma avaliacao nova e a media do avaliado
+    // atualizada (somaEstrelas += nota, totalAvaliacoes += 1), preservando [I2] e [I8].
+    method RegistarAvaliacao(
+      avaliadorId: UtilizadorId,
+      avaliadoId: UtilizadorId,
+      eid: EncomendaId,
+      nota: int,
+      comentario: string
+    ) returns (ok: bool, erro: ErroAvaliacao, avaliacaoId: Option<AvaliacaoId>)
+      requires Valid()
+      modifies this
+      ensures Valid()
+      // Rejeicao: estado inalterado.
+      ensures old(DiagnosticoAvaliacao(avaliadorId, avaliadoId, eid, nota)) != AvOk ==>
+        !ok && erro == old(DiagnosticoAvaliacao(avaliadorId, avaliadoId, eid, nota)) &&
+        avaliacaoId == None &&
+        avaliacoes == old(avaliacoes) && utilizadores == old(utilizadores) &&
+        proximaAvaliacaoId == old(proximaAvaliacaoId)
+      // Sucesso: nova avaliacao com ID fresco e media do avaliado atualizada.
+      ensures old(DiagnosticoAvaliacao(avaliadorId, avaliadoId, eid, nota)) == AvOk ==>
+        ok && erro == AvOk &&
+        avaliacaoId == Some(old(proximaAvaliacaoId)) &&
+        proximaAvaliacaoId == old(proximaAvaliacaoId) + 1 &&
+        avaliacoes == old(avaliacoes)[old(proximaAvaliacaoId) :=
+          Avaliacao(old(proximaAvaliacaoId), eid, avaliadorId, avaliadoId, nota, comentario)] &&
+        avaliadoId in old(utilizadores) &&
+        utilizadores == old(utilizadores)[avaliadoId :=
+          old(utilizadores)[avaliadoId].(
+            somaEstrelas := old(utilizadores)[avaliadoId].somaEstrelas + nota,
+            totalAvaliacoes := old(utilizadores)[avaliadoId].totalAvaliacoes + 1)]
+      // Frame conditions: UC10 nunca altera anuncios, rascunhos, encomendas,
+      // negociacoes, sessoes nem o relogio.
+      ensures relogioAtual == old(relogioAtual)
+      ensures sessoesAtivas == old(sessoesAtivas)
+      ensures anuncios == old(anuncios)
+      ensures ordemAnuncios == old(ordemAnuncios)
+      ensures rascunhos == old(rascunhos)
+      ensures encomendas == old(encomendas)
+      ensures negociacoes == old(negociacoes)
+      ensures proximoAnuncioId == old(proximoAnuncioId)
+      ensures proximaEncomendaId == old(proximaEncomendaId)
+      ensures proximaNegociacaoId == old(proximaNegociacaoId)
+    {
+      var diag := DiagnosticoAvaliacao(avaliadorId, avaliadoId, eid, nota);
+      if diag != AvOk {
+        return false, diag, None;
+      }
+      var avid := proximaAvaliacaoId;
+      var u := utilizadores[avaliadoId];
+      utilizadores := utilizadores[avaliadoId := u.(
+        somaEstrelas := u.somaEstrelas + nota,
+        totalAvaliacoes := u.totalAvaliacoes + 1)];
+      avaliacoes := avaliacoes[avid := Avaliacao(avid, eid, avaliadorId, avaliadoId, nota, comentario)];
+      proximaAvaliacaoId := proximaAvaliacaoId + 1;
+      return true, AvOk, Some(avid);
+    }
   }
 
   // ==========================================================================
@@ -1884,6 +2088,211 @@ module WasteMeNotSpec {
   }
 
   // ==========================================================================
+  // 6b. CENARIOS EXECUTAVEIS BDD COM ASSERTS (TESTES VERIFICADOS — UC10 AVALIAR)
+  // ==========================================================================
+
+  // Contexto BDD de UC10: "Dado que a Teresa, o Antonio e o Rui tem sessao
+  // iniciada E que a encomenda da Teresa ao Antonio, entregue pelo Rui, esta
+  // 'Entregue'". Com entregue == false, a encomenda fica apenas 'Confirmada'.
+  method {:timeLimit 200} PrepararContextoUC10(entregue: bool) returns (sys: WasteMeNot, eid: EncomendaId)
+    ensures fresh(sys) && sys.Valid()
+    ensures "joao" !in sys.utilizadores
+    ensures eid in sys.encomendas
+    ensures sys.encomendas[eid].estado == (if entregue then Entregue else Confirmada)
+    ensures sys.encomendas[eid].compradorId == "teresa"
+    ensures sys.encomendas[eid].produtorId == "antonio"
+    ensures sys.encomendas[eid].transportadorId == Some("rui")
+    ensures "antonio" in sys.utilizadores && "teresa" in sys.utilizadores && "rui" in sys.utilizadores
+    ensures sys.utilizadores["antonio"].somaEstrelas == 0 && sys.utilizadores["antonio"].totalAvaliacoes == 0
+    ensures sys.utilizadores["teresa"].totalAvaliacoes == 0 && sys.utilizadores["rui"].totalAvaliacoes == 0
+    ensures sys.utilizadores["teresa"].somaEstrelas == 0 && sys.utilizadores["rui"].somaEstrelas == 0
+    ensures "antonio" in sys.sessoesAtivas && "teresa" in sys.sessoesAtivas && "rui" in sys.sessoesAtivas
+    ensures sys.avaliacoes == map[]
+  {
+    sys := new WasteMeNot(10);
+    sys.RegistarUtilizador("antonio", "Antonio", Produtor, "Quinta do Vale");
+    sys.RegistarUtilizador("teresa", "Teresa", Comprador, "");
+    sys.RegistarUtilizador("rui", "Rui", Transporte, "");
+    sys.IniciarSessao("antonio");
+    sys.IniciarSessao("teresa");
+    sys.IniciarSessao("rui");
+
+    var _, _ := sys.ConfirmarOuCorrigirProdutoEQuantidade("antonio", "laranjas", 12);
+    var _, _ := sys.DefinirPreco("antonio", 120);
+    var _, _ := sys.DefinirRecolhaEValidade("antonio", NaQuinta, false, 0, 34);
+    var okP, _, idOpt := sys.PublicarAnuncio("antonio", true);
+    assert okP && idOpt.Some?;
+
+    eid := sys.CriarEncomendaPendente("teresa", idOpt.value, 3, 120);
+    sys.AtribuirTransportador(eid, "rui");
+    sys.MarcarEncomendaConfirmada(eid);
+    if entregue {
+      sys.MarcarEncomendaEntregue(eid);
+    }
+  }
+
+  // Cenario 1 (BDD — Fluxo principal): a Teresa avalia o produtor com 5 estrelas
+  method Test_UC10_Cenario1_FluxoPrincipal_AvaliarProdutor()
+  {
+    var sys, eid := PrepararContextoUC10(true);
+
+    // When: a Teresa da 5 estrelas ao Antonio e submete
+    var ok, erro, avid := sys.RegistarAvaliacao("teresa", "antonio", eid, 5, "Fruta fresca e entrega pontual");
+
+    // Then: avaliacao registada (Antonio, Teresa, encomenda) e media do Antonio atualizada
+    assert ok && erro == AvOk && avid.Some?;
+    var av := sys.avaliacoes[avid.value];
+    assert av.avaliadoId == "antonio" && av.avaliadorId == "teresa" && av.encomendaId == eid;
+    assert av.notaEstrelas == 5;
+    assert sys.utilizadores["antonio"].somaEstrelas == 5;
+    assert sys.utilizadores["antonio"].totalAvaliacoes == 1;
+    // Os restantes utilizadores ficam inalterados.
+    assert sys.utilizadores["teresa"].totalAvaliacoes == 0 && sys.utilizadores["rui"].totalAvaliacoes == 0;
+  }
+
+  // Cenario 2 (BDD — Extensao 1a): a Teresa avalia tambem o transportador na mesma encomenda
+  method Test_UC10_Cenario2_Alternativa_AvaliarTransportador()
+  {
+    var sys, eid := PrepararContextoUC10(true);
+    var ok1, _, avid1 := sys.RegistarAvaliacao("teresa", "antonio", eid, 5, "Fruta fresca");
+
+    // When: a Teresa escolhe o Rui, da 4 estrelas e submete
+    var ok2, erro2, avid2 := sys.RegistarAvaliacao("teresa", "rui", eid, 4, "");
+
+    // Then: a avaliacao do Rui fica registada na mesma encomenda, sem afetar o Antonio
+    assert ok1 && ok2 && erro2 == AvOk && avid1.Some? && avid2.Some?;
+    assert avid1.value != avid2.value;
+    assert sys.avaliacoes[avid2.value].avaliadoId == "rui";
+    assert sys.avaliacoes[avid2.value].encomendaId == eid;
+    assert sys.utilizadores["rui"].somaEstrelas == 4 && sys.utilizadores["rui"].totalAvaliacoes == 1;
+    assert sys.utilizadores["antonio"].somaEstrelas == 5 && sys.utilizadores["antonio"].totalAvaliacoes == 1;
+  }
+
+  // Cenario 3 (BDD — Variante do ator): o produtor avalia o comprador
+  method Test_UC10_Cenario3_Alternativa_ProdutorAvaliaComprador()
+  {
+    var sys, eid := PrepararContextoUC10(true);
+
+    // When: o Antonio da 5 estrelas a Teresa e submete
+    var ok, erro, avid := sys.RegistarAvaliacao("antonio", "teresa", eid, 5, "");
+
+    // Then: avaliacao registada, associada a Teresa, ao Antonio e a encomenda
+    assert ok && erro == AvOk && avid.Some?;
+    assert sys.avaliacoes[avid.value].avaliadoId == "teresa";
+    assert sys.avaliacoes[avid.value].avaliadorId == "antonio";
+    assert sys.utilizadores["teresa"].somaEstrelas == 5 && sys.utilizadores["teresa"].totalAvaliacoes == 1;
+  }
+
+  // Cenario 5 (BDD — Extensao 2a): desistir antes de submeter nao regista nada
+  method Test_UC10_Cenario5_Excecao_DesistirAntesDeSubmeter()
+  {
+    var sys, eid := PrepararContextoUC10(true);
+
+    // Given/When: a Teresa comeca a avaliar o Antonio mas sai sem submeter
+    // (nenhuma operacao de submissao e invocada)
+
+    // Then: nenhuma avaliacao fica registada e nenhuma media muda
+    assert sys.avaliacoes == map[];
+    assert sys.utilizadores["antonio"].totalAvaliacoes == 0;
+  }
+
+  // Cenario 6 (BDD — Excecao): so se avalia depois da entrega
+  method Test_UC10_Cenario6_Excecao_EncomendaNaoEntregue()
+  {
+    // Given: a encomenda esta apenas "Confirmada"
+    var sys, eid := PrepararContextoUC10(false);
+    assert sys.encomendas[eid].estado == Confirmada;
+
+    // When: a Teresa tenta avaliar o Antonio
+    var ok, erro, avid := sys.RegistarAvaliacao("teresa", "antonio", eid, 5, "");
+
+    // Then: a aplicacao nao deixa e nada e registado
+    assert !ok && erro == AvEncomendaNaoEntregue && avid == None;
+    assert sys.avaliacoes == map[];
+    assert sys.utilizadores["antonio"].totalAvaliacoes == 0;
+
+    // E depois da entrega ja e possivel avaliar (contraparte positiva)
+    sys.MarcarEncomendaEntregue(eid);
+    var ok2, erro2, _ := sys.RegistarAvaliacao("teresa", "antonio", eid, 5, "");
+    assert ok2 && erro2 == AvOk;
+  }
+
+  // Cenario 7 (BDD — Excecao): nota obrigatoria entre 1 e 5 estrelas
+  method Test_UC10_Cenario7_Excecao_AvaliacaoSemNotaValida()
+  {
+    var sys, eid := PrepararContextoUC10(true);
+
+    // When: a Teresa tenta submeter sem nota (0) ou com nota fora da escala (6)
+    var ok0, erro0, _ := sys.RegistarAvaliacao("teresa", "antonio", eid, 0, "");
+    var ok6, erro6, _ := sys.RegistarAvaliacao("teresa", "antonio", eid, 6, "");
+
+    // Then: a aplicacao pede uma nota de 1 a 5 e nada e registado
+    assert !ok0 && erro0 == AvNotaInvalida;
+    assert !ok6 && erro6 == AvNotaInvalida;
+    assert sys.avaliacoes == map[];
+    assert sys.utilizadores["antonio"].somaEstrelas == 0 && sys.utilizadores["antonio"].totalAvaliacoes == 0;
+
+    // Os limites 1 e 5 sao aceites (fronteira da escala)
+    var ok1, erro1, _ := sys.RegistarAvaliacao("teresa", "antonio", eid, 1, "");
+    assert ok1 && erro1 == AvOk;
+  }
+
+  // Cenario 8 (regras do invariante [I8]): auto-avaliacao, duplicado, nao
+  // participante e falta de sessao sao recusados sem alterar o estado
+  method Test_UC10_Cenario8_Negativos_AutoDuplicadoNaoParticipanteSemSessao()
+  {
+    var sys, eid := PrepararContextoUC10(true);
+
+    // Auto-avaliacao
+    var okA, erroA, _ := sys.RegistarAvaliacao("teresa", "teresa", eid, 5, "");
+    assert !okA && erroA == AvAutoAvaliacao;
+
+    // Avaliado que nao participou na encomenda
+    sys.RegistarUtilizador("joao", "Joao", Comprador, "");
+    sys.IniciarSessao("joao");
+    var okN, erroN, _ := sys.RegistarAvaliacao("teresa", "joao", eid, 5, "");
+    assert !okN && erroN == AvNaoParticipante;
+    // Avaliador que nao participou na encomenda
+    var okN2, erroN2, _ := sys.RegistarAvaliacao("joao", "antonio", eid, 5, "");
+    assert !okN2 && erroN2 == AvNaoParticipante;
+
+    // Duplicado: a Teresa so pode avaliar o Antonio uma vez por encomenda
+    var okD1, _, avD1 := sys.RegistarAvaliacao("teresa", "antonio", eid, 5, "");
+    assert okD1 && avD1.Some?;
+    // Testemunha do existencial de JaAvaliou: a avaliacao acabada de registar.
+    assert avD1.value in sys.avaliacoes &&
+           sys.avaliacoes[avD1.value].encomendaId == eid &&
+           sys.avaliacoes[avD1.value].avaliadorId == "teresa" &&
+           sys.avaliacoes[avD1.value].avaliadoId == "antonio";
+    assert sys.JaAvaliou(eid, "teresa", "antonio");
+    var okD2, erroD2, _ := sys.RegistarAvaliacao("teresa", "antonio", eid, 1, "");
+    assert okD1 && !okD2 && erroD2 == AvDuplicada;
+    assert sys.utilizadores["antonio"].somaEstrelas == 5 && sys.utilizadores["antonio"].totalAvaliacoes == 1;
+
+    // Sem sessao iniciada (UC14)
+    sys.TerminarSessao("rui");
+    var okS, erroS, _ := sys.RegistarAvaliacao("rui", "antonio", eid, 4, "");
+    assert !okS && erroS == AvSessaoNaoIniciada;
+  }
+
+  // Cenario 9 (BDD — media publica): varias avaliacoes ao mesmo utilizador
+  // mantem a media coerente em [1, 5] (aritmetica inteira exata)
+  method Test_UC10_Cenario9_MediaCoerenteComVariasAvaliacoes()
+  {
+    var sys, eid := PrepararContextoUC10(true);
+
+    // When: a Teresa (5 estrelas) e o Rui (3 estrelas) avaliam o Antonio
+    var ok1, _, _ := sys.RegistarAvaliacao("teresa", "antonio", eid, 5, "");
+    var ok2, _, _ := sys.RegistarAvaliacao("rui", "antonio", eid, 3, "");
+
+    // Then: soma 8, total 2 (media 4) e o invariante [I2] 1 <= media <= 5 mantem-se
+    assert ok1 && ok2;
+    var u := sys.utilizadores["antonio"];
+    assert u.somaEstrelas == 8 && u.totalAvaliacoes == 2;
+    assert u.totalAvaliacoes <= u.somaEstrelas <= 5 * u.totalAvaliacoes;
+  }
+
+  // ==========================================================================
   // 7. PONTO DE ENTRADA EXECUTAVEL: Main()
   // ==========================================================================
   method Main()
@@ -1901,7 +2310,16 @@ module WasteMeNotSpec {
     Test_Cenario11a_Conflito_RetirarAnuncioComEncomendaAtiva();
     Test_Cenario11b_RetirarAnuncioSemEncomendas_E_GarantiaMinima();
     Test_Cenario12_Negativos_SessaoPapelEExpiracao();
-    print "Waste me Not (UC01 Criar Anuncio): todos os 13 cenarios BDD executados e verificados com sucesso!\n";
+    Test_UC10_Cenario1_FluxoPrincipal_AvaliarProdutor();
+    Test_UC10_Cenario2_Alternativa_AvaliarTransportador();
+    Test_UC10_Cenario3_Alternativa_ProdutorAvaliaComprador();
+    Test_UC10_Cenario5_Excecao_DesistirAntesDeSubmeter();
+    Test_UC10_Cenario6_Excecao_EncomendaNaoEntregue();
+    Test_UC10_Cenario7_Excecao_AvaliacaoSemNotaValida();
+    Test_UC10_Cenario8_Negativos_AutoDuplicadoNaoParticipanteSemSessao();
+    Test_UC10_Cenario9_MediaCoerenteComVariasAvaliacoes();
+    print "Waste me Not (UC10 Avaliar): todos os cenarios BDD de UC10 executados e verificados!\n";
+    print"Waste me Not (UC01 Criar Anuncio): todos os 13 cenarios BDD executados e verificados com sucesso!\n";
   }
 }
 
