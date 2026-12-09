@@ -5,7 +5,7 @@
 // Responsabilidade: Modelo base partilhado (tipos, predicados e classe central)
 //                   + Especificacao, implementacao, verificacao e testes de
 //                     UC01 (Criar anuncio).
-// Extensao prevista no mesmo modelo centralizado:
+// Extensoes no mesmo modelo centralizado:
 //   - UC10 (Avaliacao de pessoas) -> Simao Carvalho
 //   - UC15 (Negociar preco)       -> Joao Neto
 //
@@ -163,7 +163,13 @@ module WasteMeNotSpec {
   datatype EstadoEncomenda = Pendente | Confirmada | Recusada | Entregue | Cancelada
 
   // Ciclo de vida da Negociacao de Preco (BC2 / US-28 — preparado para Joao, UC15).
-  datatype EstadoNegociacao = Aberta | Contraproposta | Aceite | Rejeitada
+  datatype EstadoNegociacao =
+    | Aberta
+    | Contraproposta
+    | Aceite
+    | Rejeitada
+    | Retirada
+    | Encomendada
 
   // Resultado do servico externo de reconhecimento por fotografia (UC02 — ACL).
   // - SemSugestao: foto desfocada ou nao reconhecida (US-01.2 / Extensao 1a UC01).
@@ -289,6 +295,26 @@ module WasteMeNotSpec {
     | AvAutoAvaliacao
     | AvNotaInvalida
     | AvDuplicada
+
+  // Resultados de operacoes de UC15 (Negociar preco).
+  datatype ErroNegociacao =
+    | NgOk
+    | NgSessaoNaoIniciada
+    | NgUtilizadorNaoComprador
+    | NgUtilizadorNaoProdutor
+    | NgAnuncioInexistente
+    | NgAnuncioIndisponivel
+    | NgPrecoInvalido
+    | NgPrecoIgualAoAnuncio
+    | NgJaExisteNegociacaoAberta
+    | NgNegociacaoInexistente
+    | NgNegociacaoFechada
+    | NgNaoParticipante
+    | NgNaoEOTurno
+    | NgPrecoIgualAoAtual
+    | NgNegociacaoNaoAceite
+    | NgQuantidadeInvalida
+    | NgStockInsuficiente
 
   // ==========================================================================
   // 2. PREDICADOS DE REGRAS DE NEGOCIO (PARTILHADOS POR ESPECIFICACAO E CODIGO)
@@ -631,6 +657,10 @@ module WasteMeNotSpec {
       ensures encomendas == map[]
       ensures avaliacoes == map[]
       ensures negociacoes == map[]
+      ensures proximoAnuncioId == 0
+      ensures proximaEncomendaId == 0
+      ensures proximaAvaliacaoId == 0
+      ensures proximaNegociacaoId == 0
     {
       relogioAtual := horaInicial;
       proximoAnuncioId := 0;
@@ -720,7 +750,7 @@ module WasteMeNotSpec {
     // Auxiliar partilhado: cria uma encomenda Pendente sobre um anuncio Ativo,
     // preservando conservacao de stock. Usado para verificar o conflito de US-12.3
     // (retirar anuncio com encomenda ativa) e como apoio aos testes de UC10/UC15.
-    method CriarEncomendaPendente(
+    method {:timeLimit 120} CriarEncomendaPendente(
       compradorId: UtilizadorId,
       anuncioId: AnuncioId,
       qtdKg: int,
@@ -736,6 +766,7 @@ module WasteMeNotSpec {
       modifies this
       ensures Valid()
       ensures eid == old(proximaEncomendaId)
+      ensures proximaEncomendaId == old(proximaEncomendaId) + 1
       ensures encomendas == old(encomendas)[eid := Encomenda(
         eid, anuncioId, compradorId, old(anuncios)[anuncioId].produtorId, None, qtdKg, precoAcordado, Pendente
       )]
@@ -750,6 +781,8 @@ module WasteMeNotSpec {
       ensures negociacoes == old(negociacoes)
       ensures ordemAnuncios == old(ordemAnuncios)
       ensures proximoAnuncioId == old(proximoAnuncioId)
+      ensures proximaAvaliacaoId == old(proximaAvaliacaoId)
+      ensures proximaNegociacaoId == old(proximaNegociacaoId)
     {
       var a := anuncios[anuncioId];
       eid := proximaEncomendaId;
@@ -1395,7 +1428,7 @@ module WasteMeNotSpec {
     // Demonstra verificacao com invariantes de ciclo e variante de terminacao
     // (decreases), assegurando que apos o avanco do tempo nenhum anuncio Ativo
     // permanece expirado (restabelecendo Valid() [I4]).
-    method AvancarRelogioEExpirar(horas: int)
+    method {:timeLimit 120} AvancarRelogioEExpirar(horas: int)
       requires Valid()
       requires horas >= 0
       modifies this
@@ -1505,9 +1538,8 @@ module WasteMeNotSpec {
     // estao preparados nesta classe centralizada para receber:
     //   - UC10 (Simao): RegistarAvaliacao(...) atualizando `avaliacoes` e
     //     `somaEstrelas`/`totalAvaliacoes` em `utilizadores`, preservando [I2] e [I8].
-    //   - UC15 (Joao): ProporPreco(...), EnviarContraproposta(...),
-    //     AceitarProposta(...), RejeitarProposta(...) sobre `negociacoes`,
-    //     preservando [I9].
+    //   - UC15 (Joao): proposta, contraproposta, aceitacao, rejeicao,
+    //     retirada pelo comprador e encomenda com o preco aceite.
 
     // ========================================================================
     // 5a. UC10 — AVALIAR (SIMAO CARVALHO)
@@ -1646,7 +1678,7 @@ module WasteMeNotSpec {
     // Garantia minima: se for recusada, NENHUM estado e alterado.
     // Garantia de sucesso: exatamente uma avaliacao nova e a media do avaliado
     // atualizada (somaEstrelas += nota, totalAvaliacoes += 1), preservando [I2] e [I8].
-    method RegistarAvaliacao(
+    method {:timeLimit 120} RegistarAvaliacao(
       avaliadorId: UtilizadorId,
       avaliadoId: UtilizadorId,
       eid: EncomendaId,
@@ -1700,17 +1732,357 @@ module WasteMeNotSpec {
       proximaAvaliacaoId := proximaAvaliacaoId + 1;
       return true, AvOk, Some(avid);
     }
+
+    predicate JaExisteNegociacaoAberta(aid: AnuncioId, compradorId: UtilizadorId)
+      reads this
+    {
+      exists nid :: nid in negociacoes &&
+        negociacoes[nid].anuncioId == aid &&
+        negociacoes[nid].compradorId == compradorId &&
+        NegociacaoAberta(negociacoes[nid])
+    }
+
+    function DiagnosticoPropostaPreco(
+      compradorId: UtilizadorId, aid: AnuncioId, preco: Centimos
+    ): ErroNegociacao
+      reads this
+    {
+      if compradorId !in sessoesAtivas then NgSessaoNaoIniciada
+      else if compradorId !in utilizadores ||
+              utilizadores[compradorId].papel != Comprador then NgUtilizadorNaoComprador
+      else if aid !in anuncios then NgAnuncioInexistente
+      else if !AnuncioVisivelACompradores(anuncios[aid], relogioAtual) then NgAnuncioIndisponivel
+      else if !PrecoValido(preco) then NgPrecoInvalido
+      else if preco == anuncios[aid].precoCentimos then NgPrecoIgualAoAnuncio
+      else if JaExisteNegociacaoAberta(aid, compradorId) then NgJaExisteNegociacaoAberta
+      else NgOk
+    }
+
+    function DiagnosticoContraproposta(
+      uid: UtilizadorId, nid: NegociacaoId, preco: Centimos
+    ): ErroNegociacao
+      reads this
+    {
+      if uid !in sessoesAtivas then NgSessaoNaoIniciada
+      else if nid !in negociacoes then NgNegociacaoInexistente
+      else if !NegociacaoAberta(negociacoes[nid]) then NgNegociacaoFechada
+      else if uid != negociacoes[nid].compradorId &&
+              uid != negociacoes[nid].produtorId then NgNaoParticipante
+      else if uid == negociacoes[nid].ultimoProponenteId then NgNaoEOTurno
+      else if !PrecoValido(preco) then NgPrecoInvalido
+      else if preco == negociacoes[nid].precoPropostoCentimos then NgPrecoIgualAoAtual
+      else NgOk
+    }
+
+    function DiagnosticoAceitarProposta(uid: UtilizadorId, nid: NegociacaoId): ErroNegociacao
+      reads this
+    {
+      if uid !in sessoesAtivas then NgSessaoNaoIniciada
+      else if nid !in negociacoes then NgNegociacaoInexistente
+      else if !NegociacaoAberta(negociacoes[nid]) then NgNegociacaoFechada
+      else if uid != negociacoes[nid].compradorId &&
+              uid != negociacoes[nid].produtorId then NgNaoParticipante
+      else if uid == negociacoes[nid].ultimoProponenteId then NgNaoEOTurno
+      else NgOk
+    }
+
+    function DiagnosticoRejeitarProposta(
+      produtorId: UtilizadorId, nid: NegociacaoId
+    ): ErroNegociacao
+      reads this
+    {
+      if produtorId !in sessoesAtivas then NgSessaoNaoIniciada
+      else if nid !in negociacoes then NgNegociacaoInexistente
+      else if produtorId != negociacoes[nid].produtorId then NgUtilizadorNaoProdutor
+      else if !NegociacaoAberta(negociacoes[nid]) then NgNegociacaoFechada
+      else if negociacoes[nid].ultimoProponenteId != negociacoes[nid].compradorId then NgNaoEOTurno
+      else NgOk
+    }
+
+    function DiagnosticoRetirarProposta(
+      compradorId: UtilizadorId, nid: NegociacaoId
+    ): ErroNegociacao
+      reads this
+    {
+      if compradorId !in sessoesAtivas then NgSessaoNaoIniciada
+      else if nid !in negociacoes then NgNegociacaoInexistente
+      else if compradorId != negociacoes[nid].compradorId then NgNaoParticipante
+      else if !NegociacaoAberta(negociacoes[nid]) then NgNegociacaoFechada
+      else if negociacoes[nid].ultimoProponenteId != negociacoes[nid].produtorId then NgNaoEOTurno
+      else NgOk
+    }
+
+    function DiagnosticoEncomendaNegociada(
+      compradorId: UtilizadorId, nid: NegociacaoId, qtdKg: int
+    ): ErroNegociacao
+      reads this
+    {
+      if compradorId !in sessoesAtivas then NgSessaoNaoIniciada
+      else if compradorId !in utilizadores ||
+              utilizadores[compradorId].papel != Comprador then NgUtilizadorNaoComprador
+      else if nid !in negociacoes then NgNegociacaoInexistente
+      else if negociacoes[nid].compradorId != compradorId then NgNaoParticipante
+      else if negociacoes[nid].estado != Aceite then NgNegociacaoNaoAceite
+      else if negociacoes[nid].anuncioId !in anuncios then NgAnuncioIndisponivel
+      else if !AnuncioVisivelACompradores(
+        anuncios[negociacoes[nid].anuncioId], relogioAtual) then NgAnuncioIndisponivel
+      else if !QuantidadeValida(qtdKg) then NgQuantidadeInvalida
+      else if qtdKg > anuncios[negociacoes[nid].anuncioId].qtdDisponivelKg then NgStockInsuficiente
+      else NgOk
+    }
+
+    method ProporPreco(compradorId: UtilizadorId, aid: AnuncioId, preco: Centimos)
+      returns (ok: bool, erro: ErroNegociacao, nidOpt: Option<NegociacaoId>)
+      requires Valid()
+      modifies this
+      ensures Valid()
+      ensures old(DiagnosticoPropostaPreco(compradorId, aid, preco)) != NgOk ==>
+        !ok && erro == old(DiagnosticoPropostaPreco(compradorId, aid, preco))
+      ensures !ok ==> (erro != NgOk && nidOpt == None &&
+        negociacoes == old(negociacoes) &&
+        proximaNegociacaoId == old(proximaNegociacaoId))
+      ensures old(DiagnosticoPropostaPreco(compradorId, aid, preco)) == NgOk ==>
+        ok && erro == NgOk && nidOpt == Some(old(proximaNegociacaoId))
+      ensures ok ==> (aid in old(anuncios) &&
+        erro == NgOk && nidOpt == Some(old(proximaNegociacaoId)) &&
+        proximaNegociacaoId == old(proximaNegociacaoId) + 1 &&
+        negociacoes == old(negociacoes)[old(proximaNegociacaoId) :=
+          Negociacao(old(proximaNegociacaoId), aid, compradorId,
+            old(anuncios)[aid].produtorId, old(anuncios)[aid].precoCentimos,
+            preco, compradorId, Aberta)])
+      ensures relogioAtual == old(relogioAtual)
+      ensures utilizadores == old(utilizadores)
+      ensures sessoesAtivas == old(sessoesAtivas)
+      ensures anuncios == old(anuncios)
+      ensures ordemAnuncios == old(ordemAnuncios)
+      ensures rascunhos == old(rascunhos)
+      ensures encomendas == old(encomendas)
+      ensures avaliacoes == old(avaliacoes)
+      ensures proximoAnuncioId == old(proximoAnuncioId)
+      ensures proximaEncomendaId == old(proximaEncomendaId)
+      ensures proximaAvaliacaoId == old(proximaAvaliacaoId)
+    {
+      var diag := DiagnosticoPropostaPreco(compradorId, aid, preco);
+      if diag != NgOk {
+        return false, diag, None;
+      }
+      nidOpt := Some(proximaNegociacaoId);
+      negociacoes := negociacoes[proximaNegociacaoId :=
+        Negociacao(proximaNegociacaoId, aid, compradorId,
+          anuncios[aid].produtorId, anuncios[aid].precoCentimos,
+          preco, compradorId, Aberta)];
+      proximaNegociacaoId := proximaNegociacaoId + 1;
+      return true, NgOk, nidOpt;
+    }
+
+    method EnviarContraproposta(uid: UtilizadorId, nid: NegociacaoId, preco: Centimos)
+      returns (ok: bool, erro: ErroNegociacao)
+      requires Valid()
+      modifies this
+      ensures Valid()
+      ensures old(DiagnosticoContraproposta(uid, nid, preco)) != NgOk ==>
+        !ok && erro == old(DiagnosticoContraproposta(uid, nid, preco))
+      ensures !ok ==> (erro != NgOk && negociacoes == old(negociacoes))
+      ensures old(DiagnosticoContraproposta(uid, nid, preco)) == NgOk ==> ok && erro == NgOk
+      ensures ok ==> (nid in old(negociacoes) &&
+        erro == NgOk &&
+        negociacoes == old(negociacoes)[nid :=
+          old(negociacoes)[nid].(
+            precoPropostoCentimos := preco,
+            ultimoProponenteId := uid,
+            estado := Contraproposta)])
+      ensures relogioAtual == old(relogioAtual)
+      ensures utilizadores == old(utilizadores)
+      ensures sessoesAtivas == old(sessoesAtivas)
+      ensures anuncios == old(anuncios)
+      ensures ordemAnuncios == old(ordemAnuncios)
+      ensures rascunhos == old(rascunhos)
+      ensures encomendas == old(encomendas)
+      ensures avaliacoes == old(avaliacoes)
+      ensures proximaNegociacaoId == old(proximaNegociacaoId)
+    {
+      var diag := DiagnosticoContraproposta(uid, nid, preco);
+      if diag != NgOk {
+        return false, diag;
+      }
+      var n := negociacoes[nid];
+      negociacoes := negociacoes[nid := n.(
+        precoPropostoCentimos := preco,
+        ultimoProponenteId := uid,
+        estado := Contraproposta)];
+      return true, NgOk;
+    }
+
+    method AceitarProposta(uid: UtilizadorId, nid: NegociacaoId)
+      returns (ok: bool, erro: ErroNegociacao)
+      requires Valid()
+      modifies this
+      ensures Valid()
+      ensures old(DiagnosticoAceitarProposta(uid, nid)) != NgOk ==>
+        !ok && erro == old(DiagnosticoAceitarProposta(uid, nid))
+      ensures !ok ==> (erro != NgOk && negociacoes == old(negociacoes))
+      ensures old(DiagnosticoAceitarProposta(uid, nid)) == NgOk ==> ok && erro == NgOk
+      ensures ok ==> (nid in old(negociacoes) &&
+        erro == NgOk &&
+        negociacoes == old(negociacoes)[nid := old(negociacoes)[nid].(estado := Aceite)])
+      ensures relogioAtual == old(relogioAtual)
+      ensures utilizadores == old(utilizadores)
+      ensures sessoesAtivas == old(sessoesAtivas)
+      ensures anuncios == old(anuncios)
+      ensures ordemAnuncios == old(ordemAnuncios)
+      ensures rascunhos == old(rascunhos)
+      ensures encomendas == old(encomendas)
+      ensures avaliacoes == old(avaliacoes)
+      ensures proximaNegociacaoId == old(proximaNegociacaoId)
+    {
+      var diag := DiagnosticoAceitarProposta(uid, nid);
+      if diag != NgOk {
+        return false, diag;
+      }
+      var n := negociacoes[nid];
+      negociacoes := negociacoes[nid := n.(estado := Aceite)];
+      return true, NgOk;
+    }
+
+    method RejeitarProposta(produtorId: UtilizadorId, nid: NegociacaoId)
+      returns (ok: bool, erro: ErroNegociacao)
+      requires Valid()
+      modifies this
+      ensures Valid()
+      ensures old(DiagnosticoRejeitarProposta(produtorId, nid)) != NgOk ==>
+        !ok && erro == old(DiagnosticoRejeitarProposta(produtorId, nid))
+      ensures !ok ==> (erro != NgOk && negociacoes == old(negociacoes))
+      ensures old(DiagnosticoRejeitarProposta(produtorId, nid)) == NgOk ==> ok && erro == NgOk
+      ensures ok ==> (nid in old(negociacoes) &&
+        erro == NgOk &&
+        negociacoes == old(negociacoes)[nid := old(negociacoes)[nid].(estado := Rejeitada)])
+      ensures relogioAtual == old(relogioAtual)
+      ensures utilizadores == old(utilizadores)
+      ensures sessoesAtivas == old(sessoesAtivas)
+      ensures anuncios == old(anuncios)
+      ensures ordemAnuncios == old(ordemAnuncios)
+      ensures rascunhos == old(rascunhos)
+      ensures encomendas == old(encomendas)
+      ensures avaliacoes == old(avaliacoes)
+      ensures proximaNegociacaoId == old(proximaNegociacaoId)
+    {
+      var diag := DiagnosticoRejeitarProposta(produtorId, nid);
+      if diag != NgOk {
+        return false, diag;
+      }
+      var n := negociacoes[nid];
+      negociacoes := negociacoes[nid := n.(estado := Rejeitada)];
+      return true, NgOk;
+    }
+
+    method RetirarProposta(compradorId: UtilizadorId, nid: NegociacaoId)
+      returns (ok: bool, erro: ErroNegociacao)
+      requires Valid()
+      modifies this
+      ensures Valid()
+      ensures old(DiagnosticoRetirarProposta(compradorId, nid)) != NgOk ==>
+        !ok && erro == old(DiagnosticoRetirarProposta(compradorId, nid))
+      ensures !ok ==> (erro != NgOk && negociacoes == old(negociacoes))
+      ensures old(DiagnosticoRetirarProposta(compradorId, nid)) == NgOk ==> ok && erro == NgOk
+      ensures ok ==> (nid in old(negociacoes) &&
+        erro == NgOk &&
+        negociacoes == old(negociacoes)[nid := old(negociacoes)[nid].(estado := Retirada)])
+      ensures relogioAtual == old(relogioAtual)
+      ensures utilizadores == old(utilizadores)
+      ensures sessoesAtivas == old(sessoesAtivas)
+      ensures anuncios == old(anuncios)
+      ensures ordemAnuncios == old(ordemAnuncios)
+      ensures rascunhos == old(rascunhos)
+      ensures encomendas == old(encomendas)
+      ensures avaliacoes == old(avaliacoes)
+      ensures proximaNegociacaoId == old(proximaNegociacaoId)
+    {
+      var diag := DiagnosticoRetirarProposta(compradorId, nid);
+      if diag != NgOk {
+        return false, diag;
+      }
+      var n := negociacoes[nid];
+      negociacoes := negociacoes[nid := n.(estado := Retirada)];
+      return true, NgOk;
+    }
+
+    method {:timeLimit 120} CriarEncomendaNegociada(
+      compradorId: UtilizadorId, nid: NegociacaoId, qtdKg: int
+    ) returns (
+      ok: bool,
+      erro: ErroNegociacao,
+      eidOpt: Option<EncomendaId>,
+      precoAcordadoOpt: Option<Centimos>
+    )
+      requires Valid()
+      modifies this
+      ensures Valid()
+      ensures old(DiagnosticoEncomendaNegociada(compradorId, nid, qtdKg)) != NgOk ==>
+        !ok && erro == old(DiagnosticoEncomendaNegociada(compradorId, nid, qtdKg))
+      ensures !ok ==> (erro != NgOk && eidOpt == None && precoAcordadoOpt == None &&
+        encomendas == old(encomendas) && anuncios == old(anuncios) &&
+        negociacoes == old(negociacoes) &&
+        proximaEncomendaId == old(proximaEncomendaId))
+      ensures ok ==> (erro == NgOk && eidOpt == Some(old(proximaEncomendaId)) &&
+        proximaEncomendaId == old(proximaEncomendaId) + 1 &&
+        precoAcordadoOpt.Some?)
+      ensures ok && eidOpt.Some? ==> eidOpt.value in encomendas
+      ensures ok && eidOpt.Some? && eidOpt.value in encomendas ==>
+        encomendas[eidOpt.value].precoAcordadoCentimos == precoAcordadoOpt.value
+      ensures ok && eidOpt.Some? && eidOpt.value in encomendas ==>
+        encomendas[eidOpt.value].qtdReservadaKg == qtdKg
+      ensures (ok && nid in old(negociacoes) && eidOpt.Some? &&
+        eidOpt.value in encomendas) ==>
+        encomendas[eidOpt.value].anuncioId == old(negociacoes)[nid].anuncioId
+      ensures ok ==> nid in old(negociacoes)
+      ensures (ok && nid in old(negociacoes)) ==>
+        negociacoes == old(negociacoes)[nid :=
+          old(negociacoes)[nid].(estado := Encomendada)]
+      ensures (ok && nid in old(negociacoes)) ==>
+        precoAcordadoOpt == Some(old(negociacoes)[nid].precoPropostoCentimos)
+      ensures (ok && eidOpt.Some? && eidOpt.value in encomendas &&
+        encomendas[eidOpt.value].anuncioId in old(anuncios) &&
+        encomendas[eidOpt.value].anuncioId in anuncios) ==>
+        anuncios[encomendas[eidOpt.value].anuncioId].qtdDisponivelKg ==
+          old(anuncios)[encomendas[eidOpt.value].anuncioId].qtdDisponivelKg - qtdKg
+      ensures ok ==> nid in negociacoes
+      ensures ok && nid in negociacoes ==> negociacoes[nid].estado == Encomendada
+      ensures old(DiagnosticoEncomendaNegociada(compradorId, nid, qtdKg)) == NgOk ==>
+        ok && erro == NgOk
+      ensures ok && nid in negociacoes ==>
+        precoAcordadoOpt == Some(negociacoes[nid].precoPropostoCentimos)
+      ensures relogioAtual == old(relogioAtual)
+      ensures utilizadores == old(utilizadores)
+      ensures sessoesAtivas == old(sessoesAtivas)
+      ensures ordemAnuncios == old(ordemAnuncios)
+      ensures rascunhos == old(rascunhos)
+      ensures avaliacoes == old(avaliacoes)
+      ensures proximoAnuncioId == old(proximoAnuncioId)
+      ensures proximaAvaliacaoId == old(proximaAvaliacaoId)
+      ensures proximaNegociacaoId == old(proximaNegociacaoId)
+    {
+      var diag := DiagnosticoEncomendaNegociada(compradorId, nid, qtdKg);
+      if diag != NgOk {
+        return false, diag, None, None;
+      }
+      var n := negociacoes[nid];
+      negociacoes := negociacoes[nid := n.(estado := Encomendada)];
+      assert Valid();
+      var eid := CriarEncomendaPendente(
+        compradorId, n.anuncioId, qtdKg, n.precoPropostoCentimos);
+      return true, NgOk, Some(eid), Some(n.precoPropostoCentimos);
+    }
   }
 
   // ==========================================================================
-  // 6. CENARIOS EXECUTAVEIS BDD COM ASSERTS (TESTES VERIFICADOS — UC01)
+  // 6. CENARIOS EXECUTAVEIS BDD COM ASSERTS (UC01)
   // ==========================================================================
   // Requisito 5 do Tutorial 3: um metodo por cenario escrito em Given/When/Then,
   // com cada Then verificado por assert, incluindo contrapartes negativas,
   // ordens alternativas de passos e cenarios de conflito.
 
   // Cenario 1 (BDD — Fluxo principal): publicar um anuncio com fotografia
-  method Test_Cenario1_FluxoPrincipal_PublicarComFotografia()
+  method {:timeLimit 60} Test_Cenario1_FluxoPrincipal_PublicarComFotografia()
   {
     // Given: Antonio e um produtor registado com sessao iniciada (UC14)
     var sys := new WasteMeNot(10);
@@ -1748,7 +2120,7 @@ module WasteMeNotSpec {
   }
 
   // Cenario 2 (BDD — Fluxo alternativo US-02): corrigir o produto e quantidade sugeridos
-  method Test_Cenario2_Alternativo_CorrigirProdutoSugerido()
+  method {:timeLimit 60} Test_Cenario2_Alternativo_CorrigirProdutoSugerido()
   {
     // Given: Antonio tem sessao iniciada e a aplicacao sugeriu "limoes" e 5 kg
     var sys := new WasteMeNot(10);
@@ -1774,7 +2146,7 @@ module WasteMeNotSpec {
 
   // Cenario 3 (BDD — Excecao US-01.2 / Extensao 1a UC01): fotografia sem utilidade
   // preserva os dados ja preenchidos e permite indicar produto/quantidade a mao
-  method Test_Cenario3_Excecao_FotografiaSemUtilidade()
+  method {:timeLimit 120} Test_Cenario3_Excecao_FotografiaSemUtilidade()
   {
     // Given: Antonio tem sessao iniciada e ja tinha preenchido preco e recolha
     var sys := new WasteMeNot(10);
@@ -1806,7 +2178,7 @@ module WasteMeNotSpec {
   }
 
   // Cenario 4 (BDD — Excecao US-02.2): quantidade invalida (zero ou negativa)
-  method Test_Cenario4_Excecao_QuantidadeInvalida()
+  method {:timeLimit 120} Test_Cenario4_Excecao_QuantidadeInvalida()
   {
     // Given: Antonio tem sessao iniciada
     var sys := new WasteMeNot(10);
@@ -1873,7 +2245,7 @@ module WasteMeNotSpec {
   }
 
   // Cenario 7 (BDD — Excecao US-06.1 & US-06.2): publicar sem rede e sincronizar depois
-  method Test_Cenario7_Excecao_PublicarSemRedeESincronizar()
+  method {:timeLimit 120} Test_Cenario7_Excecao_PublicarSemRedeESincronizar()
   {
     // Given: Antonio preencheu o anuncio na horta mas o telemovel nao tem rede
     var sys := new WasteMeNot(10);
@@ -1933,7 +2305,7 @@ module WasteMeNotSpec {
   }
 
   // Cenario 9 (US-04.2 e US-04.3): ponto de encontro (privacidade) e entrega com taxa
-  method Test_Cenario9_PontoDeEncontroEEntregaComTaxa()
+  method {:timeLimit 120} Test_Cenario9_PontoDeEncontroEEntregaComTaxa()
   {
     // Given: Antonio nao quer expor a morada exata da quinta e oferece entrega a 3,00 EUR
     var sys := new WasteMeNot(10);
@@ -1985,7 +2357,7 @@ module WasteMeNotSpec {
   }
 
   // Cenario 11a (Conflito US-12.3): nao e possivel retirar anuncio com encomenda ativa
-  method Test_Cenario11a_Conflito_RetirarAnuncioComEncomendaAtiva()
+  method {:timeLimit 120} Test_Cenario11a_Conflito_RetirarAnuncioComEncomendaAtiva()
   {
     // Given: Antonio publica um anuncio e Teresa cria uma encomenda pendente de 3 kg
     var sys := new WasteMeNot(10);
@@ -2014,7 +2386,7 @@ module WasteMeNotSpec {
 
   // Cenario 11b (US-12.2 + Garantia Minima UC01): criar segundo anuncio preserva
   // anuncios existentes, e retirar anuncio sem encomendas passa-o a Retirado
-  method Test_Cenario11b_RetirarAnuncioSemEncomendas_E_GarantiaMinima()
+  method {:timeLimit 120} Test_Cenario11b_RetirarAnuncioSemEncomendas_E_GarantiaMinima()
   {
     // Given: Antonio publica dois anuncios sem encomendas
     var sys := new WasteMeNot(10);
@@ -2051,7 +2423,7 @@ module WasteMeNotSpec {
 
   // Cenario 12 (Negativos de seguranca e expiracao): sem sessao (UC14), papel Comprador,
   // data limite expirada e avanco do relogio (US-13.4)
-  method Test_Cenario12_Negativos_SessaoPapelEExpiracao()
+  method {:timeLimit 120} Test_Cenario12_Negativos_SessaoPapelEExpiracao()
   {
     // Given: Antonio (Produtor, sem sessao) e Teresa (Comprador, com sessao)
     var sys := new WasteMeNot(10);
@@ -2092,7 +2464,7 @@ module WasteMeNotSpec {
   // Cenario 13 (Negativos de autorizacao, produto vazio e terminar sessao):
   // garante que outro produtor nao pode retirar anuncios alheios, que produto
   // vazio e recusado e que terminar sessao volta a bloquear operacoes (UC14)
-  method Test_Cenario13_Seguranca_AutorizacaoProdutoVazioESessao()
+  method {:timeLimit 120} Test_Cenario13_Seguranca_AutorizacaoProdutoVazioESessao()
   {
     // Given: dois produtores autenticados (Antonio e Manuel); Antonio publica um anuncio
     var sys := new WasteMeNot(10);
@@ -2126,25 +2498,194 @@ module WasteMeNotSpec {
   }
 
   // ==========================================================================
-  // 6b. CENARIOS EXECUTAVEIS BDD COM ASSERTS (TESTES VERIFICADOS — UC10 AVALIAR)
+  // 6b. CENARIOS EXECUTAVEIS BDD COM ASSERTS (UC15 NEGOCIAR + UC10 AVALIAR)
   // ==========================================================================
+
+  method {:timeLimit 120} PrepararContextoUC15() returns (sys: WasteMeNot, aid: AnuncioId)
+    ensures fresh(sys) && sys.Valid()
+    ensures aid in sys.anuncios && sys.anuncios[aid].estado == Ativo
+    ensures sys.anuncios[aid].precoCentimos == 120
+    ensures sys.anuncios[aid].produtorId == "antonio"
+    ensures sys.anuncios[aid].qtdDisponivelKg == 12
+    ensures aid in sys.anuncios &&
+      AnuncioVisivelACompradores(sys.anuncios[aid], sys.relogioAtual)
+    ensures "antonio" in sys.utilizadores && "teresa" in sys.utilizadores &&
+      sys.utilizadores["antonio"].papel == Produtor &&
+      sys.utilizadores["teresa"].papel == Comprador
+    ensures "antonio" in sys.sessoesAtivas && "teresa" in sys.sessoesAtivas
+    ensures sys.negociacoes == map[]
+  {
+    sys := new WasteMeNot(10);
+    sys.RegistarUtilizador("antonio", "Antonio", Produtor, "Quinta do Vale");
+    sys.RegistarUtilizador("teresa", "Teresa", Comprador, "");
+    sys.IniciarSessao("antonio");
+    sys.IniciarSessao("teresa");
+    var _, _ := sys.ConfirmarOuCorrigirProdutoEQuantidade("antonio", "laranjas", 12);
+    var _, _ := sys.DefinirPreco("antonio", 120);
+    var _, _ := sys.DefinirRecolhaEValidade("antonio", NaQuinta, false, 0, 34);
+    var ok, _, aidOpt := sys.PublicarAnuncio("antonio", true);
+    assert ok && aidOpt.Some?;
+    aid := aidOpt.value;
+  }
+
+  method {:timeLimit 120} PrepararNegociacaoAceiteUC15()
+    returns (sys: WasteMeNot, nid: NegociacaoId)
+    ensures fresh(sys) && sys.Valid()
+    ensures nid in sys.negociacoes &&
+      sys.negociacoes[nid].estado == Aceite &&
+      sys.negociacoes[nid].precoPropostoCentimos == 110 &&
+      sys.negociacoes[nid].compradorId == "teresa" &&
+      sys.negociacoes[nid].anuncioId in sys.anuncios &&
+      sys.anuncios[sys.negociacoes[nid].anuncioId].qtdDisponivelKg == 12 &&
+      AnuncioVisivelACompradores(
+        sys.anuncios[sys.negociacoes[nid].anuncioId], sys.relogioAtual)
+    ensures "teresa" in sys.utilizadores &&
+      sys.utilizadores["teresa"].papel == Comprador &&
+      "teresa" in sys.sessoesAtivas
+  {
+    var aid: AnuncioId;
+    sys, aid := PrepararContextoUC15();
+    var okP, errP, nidOpt := sys.ProporPreco("teresa", aid, 100);
+    assert okP && errP == NgOk && nidOpt.Some?;
+    nid := nidOpt.value;
+    var okC, errC := sys.EnviarContraproposta("antonio", nid, 110);
+    assert okC && errC == NgOk;
+    var okA, errA := sys.AceitarProposta("teresa", nid);
+    assert okA && errA == NgOk;
+  }
+
+  method {:timeLimit 120} Test_UC15_FluxoPrincipal_AceitarContrapropostaEEncomendar()
+  {
+    var sys, nid := PrepararNegociacaoAceiteUC15();
+    var aid := sys.negociacoes[nid].anuncioId;
+    var stockInicial := sys.anuncios[aid].qtdDisponivelKg;
+    var okE, errE, eidOpt, agreedPriceOpt := sys.CriarEncomendaNegociada("teresa", nid, 2);
+    assert okE;
+    assert errE == NgOk;
+    assert eidOpt.Some?;
+    assert agreedPriceOpt == Some(110);
+    var eid := eidOpt.value;
+    assert eid in sys.encomendas;
+    assert sys.encomendas[eid].precoAcordadoCentimos == 110;
+    assert sys.encomendas[eid].qtdReservadaKg == 2;
+    assert sys.encomendas[eid].anuncioId == aid;
+    assert sys.anuncios[aid].qtdDisponivelKg == stockInicial - 2;
+    assert sys.negociacoes[nid].estado == Encomendada;
+    assert sys.Valid();
+  }
+
+  method {:timeLimit 120} Test_UC15_EncomendaNegociadaDuplicadaNaoAlteraEstado()
+  {
+    var sys, nid := PrepararNegociacaoAceiteUC15();
+    var okE, _, eidOpt, _ := sys.CriarEncomendaNegociada("teresa", nid, 2);
+    assert okE && eidOpt.Some?;
+    var oldEncomendas := sys.encomendas;
+    var aid := sys.negociacoes[nid].anuncioId;
+    var oldStock := sys.anuncios[aid].qtdDisponivelKg;
+    assert sys.negociacoes[nid].estado == Encomendada;
+    assert sys.DiagnosticoEncomendaNegociada("teresa", nid, 1) == NgNegociacaoNaoAceite;
+    var okDup, errDup, dupEid, dupPrice := sys.CriarEncomendaNegociada("teresa", nid, 1);
+    assert !okDup;
+    assert errDup == NgNegociacaoNaoAceite;
+    assert dupEid == None && dupPrice == None;
+    assert sys.encomendas == oldEncomendas;
+    assert sys.anuncios[aid].qtdDisponivelKg == oldStock;
+    assert sys.Valid();
+  }
+
+  method Test_UC15_ContrapropostaDoComprador()
+  {
+    var sys, aid := PrepararContextoUC15();
+    var _, _, nidOpt := sys.ProporPreco("teresa", aid, 100);
+    assert nidOpt.Some?;
+    var nid := nidOpt.value;
+    var okP, errP := sys.EnviarContraproposta("antonio", nid, 110);
+    var okC, errC := sys.EnviarContraproposta("teresa", nid, 105);
+    assert okP && errP == NgOk && okC && errC == NgOk;
+    assert sys.negociacoes[nid].ultimoProponenteId == "teresa";
+    assert sys.negociacoes[nid].precoPropostoCentimos == 105;
+    var okA, errA := sys.AceitarProposta("antonio", nid);
+    assert okA && errA == NgOk && sys.negociacoes[nid].estado == Aceite;
+  }
+
+  method Test_UC15_RejeitarMantemEncomendaAoPrecoListado()
+  {
+    var sys, aid := PrepararContextoUC15();
+    var _, _, nidOpt := sys.ProporPreco("teresa", aid, 100);
+    assert nidOpt.Some?;
+    var okR, errR := sys.RejeitarProposta("antonio", nidOpt.value);
+    assert okR && errR == NgOk;
+    assert sys.negociacoes[nidOpt.value].estado == Rejeitada;
+
+    var eid := sys.CriarEncomendaPendente("teresa", aid, 1, 120);
+    assert sys.encomendas[eid].precoAcordadoCentimos == sys.anuncios[aid].precoCentimos;
+    assert sys.Valid();
+  }
+
+  method Test_UC15_DesistenciaDoComprador()
+  {
+    var sys, aid := PrepararContextoUC15();
+    var _, _, nidOpt := sys.ProporPreco("teresa", aid, 100);
+    assert nidOpt.Some?;
+    var nid := nidOpt.value;
+    var okC, errC := sys.EnviarContraproposta("antonio", nid, 110);
+    assert okC && errC == NgOk;
+    var okR, errR := sys.RetirarProposta("teresa", nid);
+    assert okR && errR == NgOk;
+    assert sys.negociacoes[nid].estado == Retirada;
+    assert !NegociacaoAberta(sys.negociacoes[nid]);
+    assert sys.Valid();
+  }
+
+  method Test_UC15_ValidacaoDePrecoTurnoESessao()
+  {
+    var sys, aid := PrepararContextoUC15();
+    var proximaIdInicial := sys.proximaNegociacaoId;
+    var okNeg, errNeg, _ := sys.ProporPreco("teresa", aid, -1);
+    assert !okNeg && errNeg == NgPrecoInvalido;
+    assert sys.negociacoes == map[];
+    assert sys.proximaNegociacaoId == proximaIdInicial;
+    var okSame, errSame, _ := sys.ProporPreco("teresa", aid, 120);
+    assert !okSame && errSame == NgPrecoIgualAoAnuncio;
+    assert sys.negociacoes == map[];
+    assert sys.proximaNegociacaoId == proximaIdInicial;
+
+    var okP, _, nidOpt := sys.ProporPreco("teresa", aid, 100);
+    assert okP && nidOpt.Some?;
+    var nid := nidOpt.value;
+    var okDup, errDup, _ := sys.ProporPreco("teresa", aid, 90);
+    var okTurn, errTurn := sys.EnviarContraproposta("teresa", nid, 95);
+    assert !okDup && errDup == NgJaExisteNegociacaoAberta;
+    assert !okTurn && errTurn == NgNaoEOTurno;
+    sys.TerminarSessao("teresa");
+    var okSession, errSession, _ := sys.ProporPreco("teresa", aid, 90);
+    assert !okSession && errSession == NgSessaoNaoIniciada;
+    assert sys.negociacoes[nid].estado == Aberta;
+    assert sys.Valid();
+  }
 
   // Contexto BDD de UC10: "Dado que a Teresa, o Antonio e o Rui tem sessao
   // iniciada E que a encomenda da Teresa ao Antonio, entregue pelo Rui, esta
   // 'Entregue'". Com entregue == false, a encomenda fica apenas 'Confirmada'.
-  method {:timeLimit 200} PrepararContextoUC10(entregue: bool) returns (sys: WasteMeNot, eid: EncomendaId)
+  method {:timeLimit 120} PrepararUtilizadoresUC10() returns (sys: WasteMeNot)
     ensures fresh(sys) && sys.Valid()
+    ensures sys.relogioAtual == 10
     ensures "joao" !in sys.utilizadores
-    ensures eid in sys.encomendas
-    ensures sys.encomendas[eid].estado == (if entregue then Entregue else Confirmada)
-    ensures sys.encomendas[eid].compradorId == "teresa"
-    ensures sys.encomendas[eid].produtorId == "antonio"
-    ensures sys.encomendas[eid].transportadorId == Some("rui")
     ensures "antonio" in sys.utilizadores && "teresa" in sys.utilizadores && "rui" in sys.utilizadores
-    ensures sys.utilizadores["antonio"].somaEstrelas == 0 && sys.utilizadores["antonio"].totalAvaliacoes == 0
-    ensures sys.utilizadores["teresa"].totalAvaliacoes == 0 && sys.utilizadores["rui"].totalAvaliacoes == 0
-    ensures sys.utilizadores["teresa"].somaEstrelas == 0 && sys.utilizadores["rui"].somaEstrelas == 0
-    ensures "antonio" in sys.sessoesAtivas && "teresa" in sys.sessoesAtivas && "rui" in sys.sessoesAtivas
+    ensures sys.utilizadores["antonio"].papel == Produtor &&
+      sys.utilizadores["teresa"].papel == Comprador &&
+      sys.utilizadores["rui"].papel == Transporte
+    ensures sys.utilizadores["antonio"].estadoConta == Ativa &&
+      sys.utilizadores["antonio"].localQuinta == "Quinta do Vale"
+    ensures sys.ProdutorAutenticado("antonio")
+    ensures sys.utilizadores["antonio"].somaEstrelas == 0 &&
+      sys.utilizadores["antonio"].totalAvaliacoes == 0
+    ensures sys.utilizadores["teresa"].somaEstrelas == 0 &&
+      sys.utilizadores["teresa"].totalAvaliacoes == 0
+    ensures sys.utilizadores["rui"].somaEstrelas == 0 &&
+      sys.utilizadores["rui"].totalAvaliacoes == 0
+    ensures "antonio" in sys.sessoesAtivas &&
+      "teresa" in sys.sessoesAtivas && "rui" in sys.sessoesAtivas
     ensures sys.avaliacoes == map[]
   {
     sys := new WasteMeNot(10);
@@ -2154,14 +2695,45 @@ module WasteMeNotSpec {
     sys.IniciarSessao("antonio");
     sys.IniciarSessao("teresa");
     sys.IniciarSessao("rui");
+  }
 
-    var _, _ := sys.ConfirmarOuCorrigirProdutoEQuantidade("antonio", "laranjas", 12);
-    var _, _ := sys.DefinirPreco("antonio", 120);
-    var _, _ := sys.DefinirRecolhaEValidade("antonio", NaQuinta, false, 0, 34);
+  method {:timeLimit 200} PrepararContextoUC10(entregue: bool) returns (sys: WasteMeNot, eid: EncomendaId)
+    ensures fresh(sys) && sys.Valid()
+    ensures "joao" !in sys.utilizadores
+    ensures eid in sys.encomendas
+    ensures sys.encomendas[eid].estado == (if entregue then Entregue else Confirmada)
+    ensures sys.encomendas[eid].compradorId == "teresa"
+    ensures sys.encomendas[eid].produtorId == "antonio"
+    ensures sys.encomendas[eid].transportadorId == Some("rui")
+    ensures "antonio" in sys.utilizadores && "teresa" in sys.utilizadores && "rui" in sys.utilizadores
+    ensures sys.utilizadores["antonio"].papel == Produtor &&
+      sys.utilizadores["teresa"].papel == Comprador &&
+      sys.utilizadores["rui"].papel == Transporte
+    ensures sys.utilizadores["antonio"].somaEstrelas == 0 && sys.utilizadores["antonio"].totalAvaliacoes == 0
+    ensures sys.utilizadores["teresa"].totalAvaliacoes == 0 && sys.utilizadores["rui"].totalAvaliacoes == 0
+    ensures sys.utilizadores["teresa"].somaEstrelas == 0 && sys.utilizadores["rui"].somaEstrelas == 0
+    ensures "antonio" in sys.sessoesAtivas && "teresa" in sys.sessoesAtivas && "rui" in sys.sessoesAtivas
+    ensures sys.avaliacoes == map[]
+  {
+    sys := PrepararUtilizadoresUC10();
+
+    var okProduto, erroProduto := sys.ConfirmarOuCorrigirProdutoEQuantidade("antonio", "laranjas", 12);
+    assert okProduto && erroProduto == SemErro;
+    var okPreco, erroPreco := sys.DefinirPreco("antonio", 120);
+    assert okPreco && erroPreco == SemErro;
+    assert sys.ProdutorAutenticado("antonio");
+    assert ModoRecolhaValido(NaQuinta, sys.utilizadores["antonio"].localQuinta);
+    assert TaxaEntregaValida(false, 0);
+    assert DataLimiteValida(34, sys.relogioAtual);
+    var okRecolha, erroRecolha := sys.DefinirRecolhaEValidade("antonio", NaQuinta, false, 0, 34);
+    assert okRecolha && erroRecolha == SemErro;
     var okP, _, idOpt := sys.PublicarAnuncio("antonio", true);
     assert okP && idOpt.Some?;
+    var aid := idOpt.value;
+    assert aid in sys.anuncios;
+    assert AnuncioVisivelACompradores(sys.anuncios[aid], sys.relogioAtual);
 
-    eid := sys.CriarEncomendaPendente("teresa", idOpt.value, 3, 120);
+    eid := sys.CriarEncomendaPendente("teresa", aid, 3, 120);
     sys.AtribuirTransportador(eid, "rui");
     sys.MarcarEncomendaConfirmada(eid);
     if entregue {
@@ -2277,7 +2849,7 @@ module WasteMeNotSpec {
 
   // Cenario 8 (regras do invariante [I8]): auto-avaliacao, duplicado, nao
   // participante e falta de sessao sao recusados sem alterar o estado
-  method Test_UC10_Cenario8_Negativos_AutoDuplicadoNaoParticipanteSemSessao()
+  method {:timeLimit 120} Test_UC10_Cenario8_Negativos_AutoDuplicadoNaoParticipanteSemSessao()
   {
     var sys, eid := PrepararContextoUC10(true);
 
@@ -2357,6 +2929,13 @@ module WasteMeNotSpec {
     Test_UC10_Cenario7_Excecao_AvaliacaoSemNotaValida();
     Test_UC10_Cenario8_Negativos_AutoDuplicadoNaoParticipanteSemSessao();
     Test_UC10_Cenario9_MediaCoerenteComVariasAvaliacoes();
+    Test_UC15_FluxoPrincipal_AceitarContrapropostaEEncomendar();
+    Test_UC15_EncomendaNegociadaDuplicadaNaoAlteraEstado();
+    Test_UC15_ContrapropostaDoComprador();
+    Test_UC15_RejeitarMantemEncomendaAoPrecoListado();
+    Test_UC15_DesistenciaDoComprador();
+    Test_UC15_ValidacaoDePrecoTurnoESessao();
+    print "Waste me Not (UC15 Negociar preco): todos os cenarios BDD executados e verificados!\n";
     print "Waste me Not (UC10 Avaliar): todos os cenarios BDD de UC10 executados e verificados!\n";
     print "Waste me Not (UC01 Criar Anuncio): todos os 14 cenarios BDD executados e verificados com sucesso!\n";
   }
@@ -2395,7 +2974,7 @@ module WasteMeNotSpec {
 //   2. Filtragem geografica/calculo de distancias GPS ("a 2 km") e notificacoes
 //      push/UI ("Anuncio publicado"), abstraidos para o predicado observavel
 //      AnuncioVisivelACompradores.
-//   3. Os metodos de UC10 (Avaliacao de pessoas — Simao) e UC15 (Negociar
-//      preco — Joao), cujos tipos, estruturas de dados e invariantes base ([I2],
-//      [I8], [I9]) ja estao integrados nesta classe centralizada para extensao.
+//   3. UC10 limita-se a avaliacoes entre participantes; UC15 modela negociacao
+//      de preco por turnos e encomenda com o preco aceite. Ambas reutilizam os
+//      tipos, estruturas e invariantes ([I2], [I7], [I8], [I9]) partilhados.
 // ============================================================================

@@ -19,7 +19,7 @@
 | `EstadoConta` | `Ativa \| Suspensa` | Controlo de acesso / sessões ativas (BC8). |
 | `EstadoAnuncio` | `PorEnviar \| Ativo \| Retirado \| Expirado` | Ciclo de vida do anúncio (BC1/BC7 — UC01). |
 | `EstadoEncomenda` | `Pendente \| Confirmada \| Recusada \| Entregue \| Cancelada` | Ciclo de vida da encomenda (BC4 — D2). |
-| `EstadoNegociacao` | `Aberta \| Contraproposta \| Aceite \| Rejeitada` | Ciclo de vida da negociação (BC2 — UC15). |
+| `EstadoNegociacao` | `Aberta \| Contraproposta \| Aceite \| Rejeitada \| Retirada \| Encomendada` | Ciclo de vida da negociação (BC2 — UC15); distingue desistência, rejeição e conversão em encomenda. |
 | `Utilizador` | `id`, `nome`, `papel`, `estadoConta`, `localQuinta`, `somaEstrelas`, `totalAvaliacoes` | `somaEstrelas` e `totalAvaliacoes` já preparam a média coerente de UC10 em aritmética inteira exata. |
 | `Encomenda` | `id`, `anuncioId`, `compradorId`, `produtorId`, `transportadorId`, `qtdReservadaKg`, `precoAcordadoCentimos`, `estado` | Partilhada entre US-12 (UC01), UC10 (só avaliar após `Entregue`) e UC15 (preço acordado). |
 | `Avaliacao` | `id`, `encomendaId`, `avaliadorId`, `avaliadoId`, `notaEstrelas`, `comentario` | Pronta para UC10 (Simão). |
@@ -38,6 +38,7 @@ Os predicados abaixo são compiláveis (não-`ghost`) e podem ser invocados tant
 - **UC15 (João):**
   - `NegociacaoAberta(n: Negociacao)` — `n.estado == Aberta || n.estado == Contraproposta`.
   - `PrecoValido(p: Centimos)` — `p >= 0` (alinhado com D2 US-28.5 e BC2 DDD `precoProposto >= 0`; se em UC15 decidirem exigir preço estritamente positivo `> 0`, basta adicionar um predicado `PrecoNegociacaoValido(p) { p > 0 }` sem enfraquecer `[I9]`).
+  - `JaExisteNegociacaoAberta(anuncioId, compradorId)` — impede duas negociações abertas para o mesmo par.
 
 ---
 
@@ -64,9 +65,12 @@ Todos os métodos adicionados a `WasteMeNot` devem assumir `requires Valid()` e 
    - Adicionar testes BDD executáveis `Test_UC10_*` e invocá-los em `Main()`.
 
 2. **João (UC15):**
-   - Adicionar métodos na secção `5` de `WasteMeNot` (ex.: `ProporPreco`, `EnviarContraproposta`, `AceitarProposta`, `RejeitarProposta` e, se desejado, criação de encomenda com o preço aceite).
-   - Preservar condições de fronteira: `anuncios == old(anuncios)` (ou apenas reserva de stock se criar encomenda), `rascunhos == old(rascunhos)`, `avaliacoes == old(avaliacoes)`, `utilizadores == old(utilizadores)`.
-   - Adicionar testes BDD executáveis `Test_UC15_*` e invocá-los em `Main()`.
+   - Métodos implementados na secção `5` de `WasteMeNot`: `ProporPreco`, `EnviarContraproposta`, `AceitarProposta`, `RejeitarProposta`, `RetirarProposta` e `CriarEncomendaNegociada`.
+   - Todas as operações exigem sessão iniciada. Só o participante oposto ao último proponente pode responder; entradas rejeitadas preservam o estado.
+   - `CriarEncomendaNegociada` só avança após aceite, reserva stock, fixa `precoAcordadoCentimos` ao valor aceite, devolve esse preço e encerra negociação como `Encomendada` para evitar encomendas duplicadas.
+   - Funções `Diagnostico*` definem resultados de sucesso/erro usados nos contratos, para que testes provem também erros específicos e sucesso quando todas as regras passam.
+   - `Retirada` representa desistência do comprador; `Rejeitada` representa rejeição do produtor.
+   - Testes BDD executáveis `Test_UC15_*` cobrem proposta, contraproposta dos dois lados, aceite, rejeição, desistência, preço inválido, turno, sessão e encomenda ao preço acordado/listado. São invocados em `Main()`.
 
 3. **Integração final (Daniel — «Juntar tudo e verificar»):**
-   - Assim que os ramos de UC10 e UC15 estiverem concluídos, serão fundidos sobre este ficheiro único `src/WasteMeNot.dfy` e verificados em conjunto com `dafny verify src/WasteMeNot.dfy` e `dafny run src/WasteMeNot.dfy`.
+   - UC10 e UC15 partilham este ficheiro e o mesmo `Valid()`. Verificar a integração completa com `dafny verify src/WasteMeNot.dfy` e executar os cenários com `dafny run src/WasteMeNot.dfy`.
