@@ -1,1 +1,9 @@
 Tarefas/
+
+src/*.cs
+src/*.csproj
+src/obj/
+src/bin/
+*.dll
+*.exe
+*.pdb
