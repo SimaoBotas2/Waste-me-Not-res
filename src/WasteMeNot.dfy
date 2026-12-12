@@ -3438,4 +3438,60 @@ module WasteMeNotSpec {
 //   3. UC10 limita-se a avaliacoes entre participantes; UC15 modela negociacao
 //      de preco por turnos e encomenda com o preco aceite. Ambas reutilizam os
 //      tipos, estruturas e invariantes ([I2], [I7], [I8], [I9]) partilhados.
+//
+// ----------------------------------------------------------------------------
+// UC10 Avaliar
+// ----------------------------------------------------------------------------
+// (a) Pressupostos assumidos:
+//   1. A nota e um inteiro de 1 a 5; a media e guardada como par (somaEstrelas,
+//      totalAvaliacoes) em aritmetica inteira exata, sem divisao.
+//   2. A mudanca de estado da encomenda (Pendente -> Confirmada -> Entregue) e
+//      modelada sem ator (AtribuirTransportador, MarcarEncomenda*); o foco e a
+//      avaliacao.
+//   3. O comentario e uma string livre, sem restricoes.
+//
+// (b) Aspetos deixados ambiguos nos cenarios BDD do D2:
+//   1. US-19.3 e US-30.3 dizem que "a aplicacao nao deixa" avaliar antes da
+//      entrega; o BDD nao distingue encomenda inexistente de nao entregue.
+//      Modelamos erros separados (AvEncomendaInexistente, AvEncomendaNaoEntregue).
+//   2. O D2 nao diz se um participante pode corrigir ou apagar uma avaliacao.
+//      Assumimos que nao (AvDuplicada).
+//
+// (c) O que o modelo omite deliberadamente:
+//   1. Cenario 4 do BDD (avaliar a frescura do produto, Extensao 2b, US-29):
+//      exige um tipo novo (frescura, estado, pesticidas) e mexer no modelo
+//      partilhado, o que afeta UC01 e UC15. Fica fora; os outros 6 cenarios
+//      estao cobertos.
+//   2. Apresentacao do comentario no perfil, ordenacao das avaliacoes e media
+//      arredondada para exibicao.
+//
+// ----------------------------------------------------------------------------
+// UC15 Negociar preco
+// ----------------------------------------------------------------------------
+// (a) Pressupostos assumidos:
+//   1. Valores monetarios sao inteiros em centimos; nao ha arredondamento.
+//   2. PrecoValido permite zero (oferta), como nos anuncios.
+//   3. Uma proposta inicial tem de ser diferente do preco anunciado; uma
+//      contraproposta tem de ser diferente do valor atualmente proposto.
+//   4. Aceitar e um estado da negociacao; a encomenda so e criada numa
+//      operacao posterior (CriarEncomendaNegociada), que reserva o stock.
+//   5. O D2 define quatro estados (Aberta, Contraproposta, Aceite, Rejeitada).
+//      O modelo acrescenta Retirada (desistencia do comprador, distinta da
+//      rejeicao do produtor) e Encomendada (impede duas encomendas do mesmo
+//      acordo).
+//
+// (b) Aspetos deixados ambiguos nos cenarios BDD do D2:
+//   1. Propor o preco anunciado e recusado (NgPrecoIgualAoAnuncio); a
+//      interface poderia, em alternativa, trata-lo como encomenda normal.
+//   2. Rejeitar e so do produtor e desistir so do comprador.
+//   3. Nao ha prazo de expiracao da negociacao nem limite de contrapropostas.
+//   4. A visibilidade do anuncio e revalidada ao criar a encomenda: um acordo
+//      aceite nao permite encomendar se o anuncio expirou ou foi retirado
+//      (conflito UC01 <-> UC15, NgAnuncioIndisponivel).
+//
+// (c) O que o modelo omite deliberadamente:
+//   1. Pagamento, retencao, reembolso e taxas de entrega.
+//   2. Persistencia, notificacoes, interface e concorrencia entre dispositivos.
+//   3. Historico completo das propostas; guarda-se so o preco atual e o
+//      ultimo proponente.
 // ============================================================================
