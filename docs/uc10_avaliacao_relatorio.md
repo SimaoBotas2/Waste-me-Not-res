@@ -62,16 +62,16 @@ Tudo está no ficheiro único `src/WasteMeNot.dfy`, na classe centralizada `Wast
 
 ### 2.2 Testes BDD Executáveis (`Test_UC10_*`)
 
-| Teste | Cenário BDD (D2) |
+| Teste | Cenário BDD (D2) ou regra verificada |
 | :--- | :--- |
-| `Cenario1_FluxoPrincipal_AvaliarProdutor` | Fluxo principal: Teresa avalia o António com 5 estrelas; média atualizada |
-| `Cenario2_Alternativa_AvaliarTransportador` | Extensão 1a: Teresa avalia também o Rui na mesma encomenda |
-| `Cenario3_Alternativa_ProdutorAvaliaComprador` | Variante do ator: António avalia a Teresa |
-| `Cenario5_Excecao_DesistirAntesDeSubmeter` | Extensão 2a: sem submissão, nada é registado |
-| `Cenario6_Excecao_EncomendaNaoEntregue` | Encomenda `Confirmada` ⇒ recusa; depois de `Entregue` já avalia |
-| `Cenario7_Excecao_AvaliacaoSemNotaValida` | Nota 0 e 6 recusadas; 1 e 5 aceites (fronteiras) |
-| `Cenario8_Negativos_AutoDuplicadoNaoParticipanteSemSessao` | Regras de `[I8]` e sessão (UC14), sem mudar o estado |
-| `Cenario9_MediaCoerenteComVariasAvaliacoes` | Duas avaliações ao António (5 e 3): soma 8, total 2 |
+| `Test_UC10_Cenario1_FluxoPrincipal_AvaliarProdutor` | Fluxo principal: Teresa avalia o António com 5 estrelas; média atualizada |
+| `Test_UC10_Cenario2_Alternativa_AvaliarTransportador` | Extensão 1a: Teresa avalia também o Rui na mesma encomenda |
+| `Test_UC10_Cenario3_Alternativa_ProdutorAvaliaComprador` | Variante do ator: António avalia a Teresa |
+| `Test_UC10_Cenario5_Excecao_DesistirAntesDeSubmeter` | Extensão 2a: sem submissão, nada é registado |
+| `Test_UC10_Cenario6_Excecao_EncomendaNaoEntregue` | Encomenda `Confirmada` ⇒ recusa; depois de `Entregue` já avalia |
+| `Test_UC10_Cenario7_Excecao_AvaliacaoSemNotaValida` | Nota 0 e 6 recusadas; 1 e 5 aceites (fronteiras) |
+| `Test_UC10_Cenario8_Negativos_AutoDuplicadoNaoParticipanteSemSessao` | Regras de `[I8]` e sessão (UC14), sem mudar o estado |
+| `Test_UC10_Cenario9_MediaCoerenteComVariasAvaliacoes` | Duas avaliações ao António (5 e 3): soma 8, total 2 |
 
 ---
 
@@ -86,7 +86,7 @@ Tudo está no ficheiro único `src/WasteMeNot.dfy`, na classe centralizada `Wast
 | `avaliadorId == avaliadoId` ⇒ `AvAutoAvaliacao` | Ninguém se avalia a si próprio | `[I8]` (regra de integridade, sem cenário BDD direto) |
 | `JaAvaliou` ⇒ `AvDuplicada` | Cada par avalia uma só vez por encomenda | `[I8]` (sem cenário BDD direto) |
 | `ensures anuncios == old(anuncios)` e restantes frames | Avaliar não altera anúncios, encomendas nem negociações | Garantia mínima; interação com UC01/UC15 |
-| `ensures Valid()` | O sistema fica sempre consistente | Invariantes `[I2]` e `[I8]` |
+| `ensures Valid()` | O sistema fica sempre consistente | Invariantes `[I2]` e `[I8]`; invariante «Avaliação entre pessoas» do modelo de domínio do D2 |
 
 ---
 
@@ -102,7 +102,7 @@ Tudo está no ficheiro único `src/WasteMeNot.dfy`, na classe centralizada `Wast
 2. O D2 não diz se um participante pode corrigir ou apagar uma avaliação. Assumimos que **não**.
 
 **(c) O que o modelo omite deliberadamente**
-1. **Avaliação da frescura do produto** (extensão 2b do BDD, US-29): exige um tipo novo (frescura, estado, pesticidas) e mexer no modelo partilhado, que afeta UC01 e UC15. Fica fora; os 7 cenários restantes estão cobertos. *A confirmar com o grupo.*
+1. **Avaliação da frescura do produto** (extensão 2b do BDD, US-29): exige um tipo novo (frescura, estado, pesticidas) e mexer no modelo partilhado, que afeta UC01 e UC15. Fica fora; os outros 6 cenários estão cobertos. *A confirmar com o grupo.*
 2. Apresentação do comentário no perfil, ordenação de avaliações e média arredondada para exibição.
 
 ---

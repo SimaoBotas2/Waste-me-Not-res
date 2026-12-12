@@ -85,6 +85,10 @@ Os diagnósticos distinguem, entre outros, sessão ausente, papel de comprador i
 | `Test_UC15_RejeitarMantemEncomendaAoPrecoListado` | Rejeição encerra negociação; encomenda normal mantém o preço listado. |
 | `Test_UC15_DesistenciaDoComprador` | Comprador retira proposta e estado passa a `Retirada`. |
 | `Test_UC15_ValidacaoDePrecoTurnoESessao` | Preço negativo, preço igual ao anúncio, proposta duplicada, turno incorreto e sessão terminada. |
+| `Test_UC15_Negativos_PapelEParticipante` | Produtor não pode propor (`NgUtilizadorNaoComprador`), comprador não pode rejeitar (`NgUtilizadorNaoProdutor`) e quem não participa não responde (`NgNaoParticipante`). |
+| `Test_UC15_Negativos_QuantidadeStockEParticipante` | Quantidade 0 (`NgQuantidadeInvalida`), acima do stock (`NgStockInsuficiente`), comprador alheio ao acordo (`NgNaoParticipante`) e fronteira: encomendar todo o stock. |
+| `Test_UC15_Conflito_AnuncioExpiraAposAceite` | Conflito UC01 ↔ UC15: o anúncio expira depois do aceite e a encomenda é recusada (`NgAnuncioIndisponivel`), sem reservar stock. |
+| `Test_UC15_Conflito_AnuncioRetiradoAposAceite` | Conflito UC01 ↔ UC15: o produtor retira o anúncio depois do aceite e a encomenda é recusada (`NgAnuncioIndisponivel`). |
 
 Os testes UC15 são chamados por `Main()`. A existência dos testes não equivale, por si só, a uma verificação bem-sucedida pelo Dafny.
 
@@ -100,6 +104,7 @@ Os testes UC15 são chamados por `Main()`. A existência dos testes não equival
 | `DiagnosticoAceitarProposta` | Apenas o participante oposto ao último proponente pode aceitar uma negociação aberta. | UC15; fluxo principal e contraproposta do comprador. |
 | `DiagnosticoRejeitarProposta` | O produtor participante só rejeita uma proposta aberta quando lhe cabe responder. | UC15; `Test_UC15_RejeitarMantemEncomendaAoPrecoListado`. |
 | `DiagnosticoRetirarProposta` | O comprador participante pode desistir no seu turno; desistência fica distinta de rejeição. | UC15; `Test_UC15_DesistenciaDoComprador`. |
+| `DiagnosticoEncomendaNegociada` → `NgAnuncioIndisponivel` | Um acordo aceite não permite encomendar se, entretanto, o anúncio expirou ou foi retirado. | Conflito UC01 ↔ UC15 (US-13.4, US-12); `Test_UC15_Conflito_*`. |
 | `DiagnosticoEncomendaNegociada` | Só negociação aceite e anúncio visível, com quantidade válida e stock suficiente, pode gerar encomenda. | UC15; fluxo principal e teste de duplicação. |
 | `precoAcordadoCentimos` na encomenda | A encomenda regista o preço aceite, não um valor recalculado ou o preço inicial por defeito. | BC2/BC4; fluxo principal. |
 | Estado `Encomendada` e frame de falha | Conversão fecha a negociação; falha não altera encomenda nem stock. | Garantia mínima do UC15; teste de duplicação. |

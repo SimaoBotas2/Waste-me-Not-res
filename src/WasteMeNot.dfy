@@ -104,6 +104,128 @@
 // | Entao: preco >= 0                            | ensures !ok && erro == PrecoInvalido && estado inalterado                 |
 // | Entao: guardado "por enviar" + aviso rede    | ensures ok && erro == SemErro && estado == PorEnviar && !visivel          |
 // | Entao: outros anuncios nao alterados (UC01)  | ensures forall k :: k in old(anuncios) ==> anuncios[k] == old(anuncios)[k]|
+//
+// ----------------------------------------------------------------------------
+// TEXTO INTEGRAL DOS CENARIOS BDD (Entregavel 2, Seccao 4 — UC10 Avaliar)
+// ----------------------------------------------------------------------------
+// # language: pt
+// # UC10 Avaliar. Atores: Produtor, Comprador ou Transporte (o avaliador).
+// # Historias: US-19, US-29 e US-30.
+//
+// Funcionalidade: Avaliar
+//   Como participante de uma encomenda
+//   Quero avaliar as outras pessoas que participaram nela
+//   Para ajudar outros utilizadores a decidir com quem vender, comprar ou transportar
+//
+//   Contexto:
+//     Dado que a Teresa, o Antonio e o Rui tem sessao iniciada na aplicacao
+//     E que a encomenda da Teresa ao Antonio, entregue pelo Rui, esta "Entregue"
+//
+//   Cenario 1: Fluxo principal - avaliar o produtor
+//     Quando a Teresa escolhe a encomenda e o participante "Antonio"
+//     E da a nota de 5 estrelas com o comentario "Fruta fresca e entrega pontual"
+//     E submete a avaliacao
+//     Entao a avaliacao fica registada, associada ao Antonio, a Teresa e a encomenda
+//     E a media publica de estrelas do Antonio e atualizada
+//
+//   Cenario 2: Alternativa - avaliar tambem o transportador (Extensao 1a)
+//     Dado que a Teresa ja avaliou o Antonio
+//     Quando escolhe o participante "Rui" e da a nota de 4 estrelas
+//     E submete a avaliacao
+//     Entao a avaliacao do Rui fica registada na mesma encomenda
+//
+//   Cenario 3: Alternativa - o produtor avalia o comprador
+//     Quando o Antonio escolhe a encomenda e o participante "Teresa"
+//     E da a nota de 5 estrelas
+//     E submete a avaliacao
+//     Entao a avaliacao fica registada, associada a Teresa, ao Antonio e a encomenda
+//
+//   Cenario 4: Alternativa - avaliar a frescura do produto (Extensao 2b)
+//     Quando a Teresa indica a frescura 4, o estado "Imperfeito" e que o produto nao tem pesticidas
+//     E submete a avaliacao do produto
+//     Entao a avaliacao do produto fica registada no anuncio
+//     E a nota do Antonio nao baixa
+//
+//   Cenario 5: Excecao - desistir antes de submeter (Extensao 2a)
+//     Dado que a Teresa comecou a avaliar o Antonio
+//     Quando sai sem submeter
+//     Entao nenhuma avaliacao fica registada
+//
+//   Cenario 6: Excecao - encomenda ainda nao entregue
+//     Dado que a encomenda esta "Confirmada"
+//     Quando a Teresa tenta avaliar o Antonio
+//     Entao a aplicacao nao deixa, porque so se avalia depois de uma encomenda entregue
+//
+//   Cenario 7: Excecao - avaliacao sem nota
+//     Quando a Teresa tenta submeter sem dar uma nota de 1 a 5 estrelas
+//     Entao a aplicacao pede uma nota de 1 a 5 estrelas
+//
+// TABELA DE MAPEAMENTO BDD -> DAFNY (UC10)
+// | Passo BDD (UC10)                               | Elemento Dafny que o realiza                                            |
+// |------------------------------------------------|-------------------------------------------------------------------------|
+// | Dado: sessao iniciada (UC14)                   | IniciarSessao(uid); DiagnosticoAvaliacao -> AvSessaoNaoIniciada         |
+// | Dado: encomenda entregue pelo Rui              | AtribuirTransportador; MarcarEncomendaConfirmada; MarcarEncomendaEntregue|
+// | Quando: escolhe participante, da nota, submete | RegistarAvaliacao(avaliador, avaliado, eid, nota, comentario)           |
+// | Entao: avaliacao registada e associada         | ensures avaliacoes == old(avaliacoes)[id := Avaliacao(id, eid, ...)]    |
+// | Entao: media publica atualizada                | ensures somaEstrelas == old + nota && totalAvaliacoes == old + 1        |
+// | Dado: encomenda "Confirmada" / Entao: nao deixa| DiagnosticoAvaliacao -> AvEncomendaNaoEntregue; estado inalterado       |
+// | Quando: sem nota de 1 a 5 / Entao: pede nota   | NotaEstrelasValida(nota); DiagnosticoAvaliacao -> AvNotaInvalida        |
+// | Quando: sai sem submeter / Entao: nada fica    | RegistarAvaliacao nao e chamado; avaliacoes inalterado                  |
+// | Cenario 4 (frescura do produto, US-29)         | Fora do modelo (omissao deliberada, ver notas no fim do ficheiro)       |
+//
+// ----------------------------------------------------------------------------
+// TEXTO INTEGRAL DOS CENARIOS BDD (Entregavel 2, Seccao 4 — UC15 Negociar preco)
+// ----------------------------------------------------------------------------
+// # language: pt
+// # UC15 Negociar preco. Atores: Comprador e Produtor.
+// # Historias: US-28. Uma negociacao aceite fixa o preco da encomenda.
+//
+// Funcionalidade: Negociar preco
+//   Como comprador
+//   Quero propor ao produtor um preco diferente do anunciado
+//   Para chegar a um preco justo para os dois antes de encomendar
+//
+//   Contexto:
+//     Dado que a Teresa e o Antonio tem sessao iniciada na aplicacao
+//     E que existe um anuncio "Ativo" de "laranjas" do Antonio a "1,20 EUR por kg"
+//
+//   Cenario 1: Fluxo principal - preco aceite
+//     Quando a Teresa propoe "1,00 EUR por kg"
+//     E o Antonio aceita a proposta
+//     Entao a negociacao passa a "Aceite"
+//     E o preco da encomenda da Teresa fica "1,00 EUR por kg"
+//
+//   Cenario 2: Alternativa - contraproposta
+//     Dado que a Teresa propos "1,00 EUR por kg"
+//     Quando o Antonio responde com "1,10 EUR por kg"
+//     Entao a negociacao passa a "Contraproposta"
+//     E a Teresa pode aceitar, propor outro preco ou desistir
+//
+//   Cenario 3: Excecao - preco rejeitado
+//     Dado que a Teresa propos "1,00 EUR por kg"
+//     Quando o Antonio rejeita a proposta
+//     Entao a negociacao passa a "Rejeitada"
+//     E a Teresa continua a poder encomendar a "1,20 EUR por kg"
+//
+//   Cenario 4: Excecao - preco invalido
+//     Quando a Teresa propoe um preco negativo
+//     Entao a aplicacao diz que o preco tem de ser um numero igual ou superior a zero
+//
+// TABELA DE MAPEAMENTO BDD -> DAFNY (UC15)
+// | Passo BDD (UC15)                               | Elemento Dafny que o realiza                                            |
+// |------------------------------------------------|-------------------------------------------------------------------------|
+// | Dado: sessao iniciada (UC14)                   | IniciarSessao(uid); Diagnostico* -> NgSessaoNaoIniciada                 |
+// | Dado: anuncio "Ativo" a 1,20 EUR/kg            | PublicarAnuncio; AnuncioVisivelACompradores; precoCentimos == 120       |
+// | Quando: a Teresa propoe 1,00 EUR/kg            | ProporPreco("teresa", aid, 100) -> negociacao Aberta                    |
+// | Quando: o Antonio aceita                       | AceitarProposta("antonio", nid) -> estado Aceite                        |
+// | Entao: preco da encomenda fica 1,00 EUR/kg     | CriarEncomendaNegociada -> precoAcordadoCentimos == preco aceite        |
+// | Quando: o Antonio responde 1,10 EUR/kg         | EnviarContraproposta("antonio", nid, 110) -> estado Contraproposta      |
+// | Entao: Teresa pode aceitar, propor ou desistir | AceitarProposta / EnviarContraproposta / RetirarProposta (Retirada)     |
+// | Quando: o Antonio rejeita                      | RejeitarProposta("antonio", nid) -> estado Rejeitada                    |
+// | Entao: continua a poder encomendar a 1,20      | CriarEncomendaPendente(..., anuncios[aid].precoCentimos)                |
+// | Quando: preco negativo / Entao: preco >= 0     | PrecoValido(p); DiagnosticoPropostaPreco -> NgPrecoInvalido             |
+// | (regra US-28) so uma negociacao aberta         | JaExisteNegociacaoAberta; Valid() [I9] -> NgJaExisteNegociacaoAberta    |
+// | (conflito UC01) anuncio expira apos o aceite   | DiagnosticoEncomendaNegociada -> NgAnuncioIndisponivel                  |
 // ============================================================================
 
 module WasteMeNotSpec {
@@ -1733,6 +1855,21 @@ module WasteMeNotSpec {
       return true, AvOk, Some(avid);
     }
 
+    // ========================================================================
+    // 5b. UC15 — NEGOCIAR PRECO (JOAO NETO)
+    //     Contratos (requires/ensures/frame) + Implementacao Verificada
+    // ========================================================================
+    // Cenarios BDD cobertos (D2, UC15-negociar-preco.md): fluxo principal
+    // (preco aceite), contraproposta, preco rejeitado e preco invalido.
+    // Padrao comum a todas as operacoes: uma funcao Diagnostico* devolve o
+    // primeiro motivo de recusa (ou NgOk). Os contratos usam-na para descrever
+    // todos os erros de uma so vez, e a garantia minima e sempre a mesma: se
+    // for recusada, a operacao nao altera negociacoes, encomendas nem stock.
+
+    // WHAT: existe uma negociacao em curso (Aberta ou Contraproposta) entre
+    //       este comprador e este anuncio?
+    // WHY:  regra US-28 / invariante [I9]: no maximo uma negociacao aberta por
+    //       par (anuncio, comprador), para o preco acordado nunca ser ambiguo.
     predicate JaExisteNegociacaoAberta(aid: AnuncioId, compradorId: UtilizadorId)
       reads this
     {
@@ -1742,6 +1879,10 @@ module WasteMeNotSpec {
         NegociacaoAberta(negociacoes[nid])
     }
 
+    // WHAT: primeiro motivo pelo qual uma proposta inicial seria recusada, ou NgOk.
+    // WHY:  Cenario 4 BDD ("preco negativo -> preco tem de ser >= 0") e regras de
+    //       US-28: so um comprador com sessao propoe, sobre um anuncio visivel, um
+    //       preco valido e diferente do anunciado, sem outra negociacao aberta.
     function DiagnosticoPropostaPreco(
       compradorId: UtilizadorId, aid: AnuncioId, preco: Centimos
     ): ErroNegociacao
@@ -1758,6 +1899,10 @@ module WasteMeNotSpec {
       else NgOk
     }
 
+    // WHAT: primeiro motivo pelo qual uma contraproposta seria recusada, ou NgOk.
+    // WHY:  Cenario 2 BDD ("o Antonio responde com 1,10 EUR"): so um participante,
+    //       na sua vez (nao foi o ultimo a propor), com preco valido e diferente do
+    //       atual, pode responder a uma negociacao aberta.
     function DiagnosticoContraproposta(
       uid: UtilizadorId, nid: NegociacaoId, preco: Centimos
     ): ErroNegociacao
@@ -1774,6 +1919,9 @@ module WasteMeNotSpec {
       else NgOk
     }
 
+    // WHAT: primeiro motivo pelo qual aceitar seria recusado, ou NgOk.
+    // WHY:  Cenario 1 BDD ("o Antonio aceita a proposta"): so o participante oposto
+    //       ao ultimo proponente aceita; ninguem aceita a propria proposta.
     function DiagnosticoAceitarProposta(uid: UtilizadorId, nid: NegociacaoId): ErroNegociacao
       reads this
     {
@@ -1786,6 +1934,9 @@ module WasteMeNotSpec {
       else NgOk
     }
 
+    // WHAT: primeiro motivo pelo qual rejeitar seria recusado, ou NgOk.
+    // WHY:  Cenario 3 BDD ("o Antonio rejeita a proposta"): so o produtor da
+    //       negociacao rejeita, e so quando a ultima proposta foi do comprador.
     function DiagnosticoRejeitarProposta(
       produtorId: UtilizadorId, nid: NegociacaoId
     ): ErroNegociacao
@@ -1799,6 +1950,10 @@ module WasteMeNotSpec {
       else NgOk
     }
 
+    // WHAT: primeiro motivo pelo qual desistir seria recusado, ou NgOk.
+    // WHY:  Cenario 2 BDD ("a Teresa pode ... desistir"): so o comprador da
+    //       negociacao desiste, na sua vez. Desistir (Retirada) e distinto de o
+    //       produtor rejeitar (Rejeitada).
     function DiagnosticoRetirarProposta(
       compradorId: UtilizadorId, nid: NegociacaoId
     ): ErroNegociacao
@@ -1812,6 +1967,12 @@ module WasteMeNotSpec {
       else NgOk
     }
 
+    // WHAT: primeiro motivo pelo qual a encomenda ao preco acordado seria recusada,
+    //       ou NgOk.
+    // WHY:  Cenario 1 BDD ("o preco da encomenda fica 1,00 EUR"): so uma negociacao
+    //       Aceite gera encomenda, e o anuncio tem de continuar visivel e com stock.
+    //       Conflito com UC01: se o anuncio expirou ou foi retirado depois do aceite,
+    //       devolve NgAnuncioIndisponivel.
     function DiagnosticoEncomendaNegociada(
       compradorId: UtilizadorId, nid: NegociacaoId, qtdKg: int
     ): ErroNegociacao
@@ -1831,6 +1992,10 @@ module WasteMeNotSpec {
       else NgOk
     }
 
+    // WHAT: a Teresa propoe um preco diferente do anunciado; cria a negociacao no
+    //       estado Aberta, com ID fresco e a Teresa como ultima proponente.
+    // WHY:  Cenario 1 BDD ("Quando a Teresa propoe 1,00 EUR por kg") e Cenario 4
+    //       (preco negativo recusado). Recusada: nenhuma negociacao e criada.
     method ProporPreco(compradorId: UtilizadorId, aid: AnuncioId, preco: Centimos)
       returns (ok: bool, erro: ErroNegociacao, nidOpt: Option<NegociacaoId>)
       requires Valid()
@@ -1875,6 +2040,10 @@ module WasteMeNotSpec {
       return true, NgOk, nidOpt;
     }
 
+    // WHAT: o outro participante responde com um novo preco; a negociacao passa a
+    //       Contraproposta e o autor passa a ser o ultimo proponente.
+    // WHY:  Cenario 2 BDD ("o Antonio responde com 1,10 EUR por kg"). A alternancia
+    //       de turnos impede que alguem negoceie consigo proprio.
     method EnviarContraproposta(uid: UtilizadorId, nid: NegociacaoId, preco: Centimos)
       returns (ok: bool, erro: ErroNegociacao)
       requires Valid()
@@ -1913,6 +2082,10 @@ module WasteMeNotSpec {
       return true, NgOk;
     }
 
+    // WHAT: o participante oposto ao ultimo proponente aceita; a negociacao passa
+    //       a Aceite e o preco proposto fica fixo.
+    // WHY:  Cenario 1 BDD ("o Antonio aceita a proposta / a negociacao passa a
+    //       Aceite"). Aceitar nao cria a encomenda: isso e CriarEncomendaNegociada.
     method AceitarProposta(uid: UtilizadorId, nid: NegociacaoId)
       returns (ok: bool, erro: ErroNegociacao)
       requires Valid()
@@ -1944,6 +2117,10 @@ module WasteMeNotSpec {
       return true, NgOk;
     }
 
+    // WHAT: o produtor rejeita a proposta do comprador; a negociacao passa a
+    //       Rejeitada e deixa de estar aberta.
+    // WHY:  Cenario 3 BDD ("o Antonio rejeita a proposta"). O anuncio nao e alterado,
+    //       por isso a Teresa continua a poder encomendar ao preco anunciado.
     method RejeitarProposta(produtorId: UtilizadorId, nid: NegociacaoId)
       returns (ok: bool, erro: ErroNegociacao)
       requires Valid()
@@ -1975,6 +2152,9 @@ module WasteMeNotSpec {
       return true, NgOk;
     }
 
+    // WHAT: o comprador desiste da negociacao; o estado passa a Retirada.
+    // WHY:  Cenario 2 BDD ("a Teresa pode ... desistir"). Fecha a negociacao e liberta
+    //       o par (anuncio, comprador) para uma nova proposta ([I9]).
     method RetirarProposta(compradorId: UtilizadorId, nid: NegociacaoId)
       returns (ok: bool, erro: ErroNegociacao)
       requires Valid()
@@ -2006,6 +2186,10 @@ module WasteMeNotSpec {
       return true, NgOk;
     }
 
+    // WHAT: converte uma negociacao Aceite numa encomenda Pendente ao preco acordado,
+    //       reserva o stock e fecha a negociacao como Encomendada.
+    // WHY:  Cenario 1 BDD ("o preco da encomenda da Teresa fica 1,00 EUR por kg").
+    //       O estado Encomendada impede que o mesmo acordo gere duas encomendas.
     method {:timeLimit 120} CriarEncomendaNegociada(
       compradorId: UtilizadorId, nid: NegociacaoId, qtdKg: int
     ) returns (
@@ -2051,6 +2235,14 @@ module WasteMeNotSpec {
         ok && erro == NgOk
       ensures ok && nid in negociacoes ==>
         precoAcordadoOpt == Some(negociacoes[nid].precoPropostoCentimos)
+      // A encomenda nasce Pendente, do comprador e do produtor da negociacao,
+      // sem transportador (como qualquer encomenda criada por UC08).
+      ensures (ok && nid in old(negociacoes) && eidOpt.Some?) ==>
+        eidOpt.value in encomendas &&
+        encomendas[eidOpt.value].compradorId == compradorId &&
+        encomendas[eidOpt.value].produtorId == old(negociacoes)[nid].produtorId &&
+        encomendas[eidOpt.value].transportadorId == None &&
+        encomendas[eidOpt.value].estado == Pendente
       ensures relogioAtual == old(relogioAtual)
       ensures utilizadores == old(utilizadores)
       ensures sessoesAtivas == old(sessoesAtivas)
@@ -2501,19 +2693,25 @@ module WasteMeNotSpec {
   // 6b. CENARIOS EXECUTAVEIS BDD COM ASSERTS (UC15 NEGOCIAR + UC10 AVALIAR)
   // ==========================================================================
 
+  // Contexto BDD de UC15: "Dado que a Teresa e o Antonio tem sessao iniciada
+  // E que existe um anuncio 'Ativo' de 'laranjas' do Antonio a '1,20 EUR por kg'".
+  // O anuncio tem 12 kg e esta disponivel ate a hora 34 (relogio na hora 10).
   method {:timeLimit 120} PrepararContextoUC15() returns (sys: WasteMeNot, aid: AnuncioId)
     ensures fresh(sys) && sys.Valid()
     ensures aid in sys.anuncios && sys.anuncios[aid].estado == Ativo
     ensures sys.anuncios[aid].precoCentimos == 120
     ensures sys.anuncios[aid].produtorId == "antonio"
     ensures sys.anuncios[aid].qtdDisponivelKg == 12
+    ensures sys.anuncios[aid].disponivelAte == 34 && sys.relogioAtual == 10
     ensures aid in sys.anuncios &&
       AnuncioVisivelACompradores(sys.anuncios[aid], sys.relogioAtual)
     ensures "antonio" in sys.utilizadores && "teresa" in sys.utilizadores &&
       sys.utilizadores["antonio"].papel == Produtor &&
       sys.utilizadores["teresa"].papel == Comprador
+    ensures "joao" !in sys.utilizadores
     ensures "antonio" in sys.sessoesAtivas && "teresa" in sys.sessoesAtivas
     ensures sys.negociacoes == map[]
+    ensures sys.encomendas == map[]
   {
     sys := new WasteMeNot(10);
     sys.RegistarUtilizador("antonio", "Antonio", Produtor, "Quinta do Vale");
@@ -2528,6 +2726,8 @@ module WasteMeNotSpec {
     aid := aidOpt.value;
   }
 
+  // Contexto comum aos testes de encomenda negociada: a Teresa propos 1,00 EUR,
+  // o Antonio contrapropos 1,10 EUR e a Teresa aceitou.
   method {:timeLimit 120} PrepararNegociacaoAceiteUC15()
     returns (sys: WasteMeNot, nid: NegociacaoId)
     ensures fresh(sys) && sys.Valid()
@@ -2542,6 +2742,8 @@ module WasteMeNotSpec {
     ensures "teresa" in sys.utilizadores &&
       sys.utilizadores["teresa"].papel == Comprador &&
       "teresa" in sys.sessoesAtivas
+    ensures "joao" !in sys.utilizadores
+    ensures sys.encomendas == map[]
   {
     var aid: AnuncioId;
     sys, aid := PrepararContextoUC15();
@@ -2554,12 +2756,19 @@ module WasteMeNotSpec {
     assert okA && errA == NgOk;
   }
 
+  // Cenarios 1 e 2 (BDD — contraproposta aceite e encomenda ao preco acordado)
   method {:timeLimit 120} Test_UC15_FluxoPrincipal_AceitarContrapropostaEEncomendar()
   {
+    // Given: a Teresa propos 1,00 EUR, o Antonio respondeu 1,10 EUR e a Teresa aceitou
     var sys, nid := PrepararNegociacaoAceiteUC15();
     var aid := sys.negociacoes[nid].anuncioId;
     var stockInicial := sys.anuncios[aid].qtdDisponivelKg;
+
+    // When: a Teresa encomenda 2 kg ao preco acordado
     var okE, errE, eidOpt, agreedPriceOpt := sys.CriarEncomendaNegociada("teresa", nid, 2);
+
+    // Then: a encomenda fica com o preco aceite (1,10 EUR), reserva 2 kg do stock
+    // e a negociacao fecha como Encomendada
     assert okE;
     assert errE == NgOk;
     assert eidOpt.Some?;
@@ -2574,8 +2783,10 @@ module WasteMeNotSpec {
     assert sys.Valid();
   }
 
+  // Garantia minima de UC15: o mesmo acordo nao gera duas encomendas
   method {:timeLimit 120} Test_UC15_EncomendaNegociadaDuplicadaNaoAlteraEstado()
   {
+    // Given: a negociacao aceite ja foi convertida numa encomenda
     var sys, nid := PrepararNegociacaoAceiteUC15();
     var okE, _, eidOpt, _ := sys.CriarEncomendaNegociada("teresa", nid, 2);
     assert okE && eidOpt.Some?;
@@ -2584,7 +2795,11 @@ module WasteMeNotSpec {
     var oldStock := sys.anuncios[aid].qtdDisponivelKg;
     assert sys.negociacoes[nid].estado == Encomendada;
     assert sys.DiagnosticoEncomendaNegociada("teresa", nid, 1) == NgNegociacaoNaoAceite;
+
+    // When: a Teresa tenta encomendar outra vez com o mesmo acordo
     var okDup, errDup, dupEid, dupPrice := sys.CriarEncomendaNegociada("teresa", nid, 1);
+
+    // Then: e recusado e nem as encomendas nem o stock mudam
     assert !okDup;
     assert errDup == NgNegociacaoNaoAceite;
     assert dupEid == None && dupPrice == None;
@@ -2593,74 +2808,312 @@ module WasteMeNotSpec {
     assert sys.Valid();
   }
 
+  // Cenario 2 (BDD — contraproposta): "a Teresa pode aceitar, propor outro preco ou desistir"
+  // (aqui propoe outro preco e o Antonio aceita)
   method Test_UC15_ContrapropostaDoComprador()
   {
+    // Given: a Teresa propos 1,00 EUR
     var sys, aid := PrepararContextoUC15();
     var _, _, nidOpt := sys.ProporPreco("teresa", aid, 100);
     assert nidOpt.Some?;
     var nid := nidOpt.value;
+
+    // When: o Antonio responde com 1,10 EUR e a Teresa contrapropoe 1,05 EUR
     var okP, errP := sys.EnviarContraproposta("antonio", nid, 110);
     var okC, errC := sys.EnviarContraproposta("teresa", nid, 105);
+
+    // Then: a negociacao fica em Contraproposta, com 1,05 EUR proposto pela Teresa
     assert okP && errP == NgOk && okC && errC == NgOk;
     assert sys.negociacoes[nid].ultimoProponenteId == "teresa";
     assert sys.negociacoes[nid].precoPropostoCentimos == 105;
+
+    // When / Then: o Antonio aceita e a negociacao passa a Aceite
     var okA, errA := sys.AceitarProposta("antonio", nid);
     assert okA && errA == NgOk && sys.negociacoes[nid].estado == Aceite;
   }
 
+  // Cenario 3 (BDD — preco rejeitado)
   method Test_UC15_RejeitarMantemEncomendaAoPrecoListado()
   {
+    // Given: a Teresa propos 1,00 EUR
     var sys, aid := PrepararContextoUC15();
     var _, _, nidOpt := sys.ProporPreco("teresa", aid, 100);
     assert nidOpt.Some?;
+
+    // When: o Antonio rejeita a proposta
     var okR, errR := sys.RejeitarProposta("antonio", nidOpt.value);
+
+    // Then: a negociacao passa a Rejeitada
     assert okR && errR == NgOk;
     assert sys.negociacoes[nidOpt.value].estado == Rejeitada;
 
+    // And: a Teresa continua a poder encomendar a 1,20 EUR por kg
     var eid := sys.CriarEncomendaPendente("teresa", aid, 1, 120);
     assert sys.encomendas[eid].precoAcordadoCentimos == sys.anuncios[aid].precoCentimos;
     assert sys.Valid();
   }
 
+  // Cenario 2 (BDD — contraproposta): "a Teresa pode ... desistir"
   method Test_UC15_DesistenciaDoComprador()
   {
+    // Given: a Teresa propos 1,00 EUR e o Antonio respondeu 1,10 EUR
     var sys, aid := PrepararContextoUC15();
     var _, _, nidOpt := sys.ProporPreco("teresa", aid, 100);
     assert nidOpt.Some?;
     var nid := nidOpt.value;
     var okC, errC := sys.EnviarContraproposta("antonio", nid, 110);
     assert okC && errC == NgOk;
+
+    // When: a Teresa desiste
     var okR, errR := sys.RetirarProposta("teresa", nid);
+
+    // Then: a negociacao passa a Retirada e deixa de estar aberta
     assert okR && errR == NgOk;
     assert sys.negociacoes[nid].estado == Retirada;
     assert !NegociacaoAberta(sys.negociacoes[nid]);
     assert sys.Valid();
   }
 
+  // Cenario 4 (BDD — preco invalido) + regras de US-28: preco igual ao anunciado,
+  // proposta duplicada, turno e sessao (UC14)
   method Test_UC15_ValidacaoDePrecoTurnoESessao()
   {
+    // Given: o contexto de UC15, sem negociacoes
     var sys, aid := PrepararContextoUC15();
     var proximaIdInicial := sys.proximaNegociacaoId;
+
+    // When: a Teresa propoe um preco negativo
     var okNeg, errNeg, _ := sys.ProporPreco("teresa", aid, -1);
+    // Then: o preco tem de ser >= 0 e nenhuma negociacao e criada
     assert !okNeg && errNeg == NgPrecoInvalido;
     assert sys.negociacoes == map[];
     assert sys.proximaNegociacaoId == proximaIdInicial;
+
+    // When: a Teresa propoe o proprio preco anunciado (1,20 EUR)
     var okSame, errSame, _ := sys.ProporPreco("teresa", aid, 120);
+    // Then: nao ha nada a negociar e nenhuma negociacao e criada
     assert !okSame && errSame == NgPrecoIgualAoAnuncio;
     assert sys.negociacoes == map[];
     assert sys.proximaNegociacaoId == proximaIdInicial;
 
+    // Given: a Teresa propos 1,00 EUR
     var okP, _, nidOpt := sys.ProporPreco("teresa", aid, 100);
     assert okP && nidOpt.Some?;
     var nid := nidOpt.value;
+
+    // When: propoe outra vez e tenta responder a si propria
     var okDup, errDup, _ := sys.ProporPreco("teresa", aid, 90);
     var okTurn, errTurn := sys.EnviarContraproposta("teresa", nid, 95);
+    // Then: so pode haver uma negociacao aberta, e nao e a vez da Teresa
     assert !okDup && errDup == NgJaExisteNegociacaoAberta;
     assert !okTurn && errTurn == NgNaoEOTurno;
+
+    // When: a Teresa termina a sessao e tenta propor
     sys.TerminarSessao("teresa");
     var okSession, errSession, _ := sys.ProporPreco("teresa", aid, 90);
+    // Then: e recusado e a negociacao existente nao muda
     assert !okSession && errSession == NgSessaoNaoIniciada;
     assert sys.negociacoes[nid].estado == Aberta;
+    assert sys.Valid();
+  }
+
+  // Regras de autorizacao de UC15: so compradores propoem, so o produtor da
+  // negociacao rejeita, e quem nao participa nao pode responder
+  method {:timeLimit 120} Test_UC15_Negativos_PapelEParticipante()
+  {
+    // Given: o contexto de UC15
+    var sys, aid := PrepararContextoUC15();
+
+    // When: o Antonio (produtor) tenta propor um preco ao seu proprio anuncio
+    var okPapel, errPapel, _ := sys.ProporPreco("antonio", aid, 100);
+    // Then: so um comprador pode propor
+    assert !okPapel && errPapel == NgUtilizadorNaoComprador;
+    assert sys.negociacoes == map[];
+
+    // Given: a Teresa propos 1,00 EUR
+    var okP, _, nidOpt := sys.ProporPreco("teresa", aid, 100);
+    assert okP && nidOpt.Some?;
+    var nid := nidOpt.value;
+
+    // When: a Teresa (compradora) tenta rejeitar a negociacao
+    var okRej, errRej := sys.RejeitarProposta("teresa", nid);
+    // Then: so o produtor da negociacao pode rejeitar
+    assert !okRej && errRej == NgUtilizadorNaoProdutor;
+
+    // When: o Joao, comprador que nao participa, tenta responder
+    sys.RegistarUtilizador("joao", "Joao", Comprador, "");
+    sys.IniciarSessao("joao");
+    var okNP, errNP := sys.EnviarContraproposta("joao", nid, 95);
+    // Then: e recusado e a negociacao continua igual
+    assert !okNP && errNP == NgNaoParticipante;
+    assert sys.negociacoes[nid].estado == Aberta;
+    assert sys.negociacoes[nid].precoPropostoCentimos == 100;
+  }
+
+  // Regras da encomenda negociada: quantidade valida, stock suficiente e so o
+  // comprador da negociacao encomenda (com fronteira: encomendar todo o stock)
+  method {:timeLimit 120} Test_UC15_Negativos_QuantidadeStockEParticipante()
+  {
+    // Given: uma negociacao aceite a 1,10 EUR sobre um anuncio com 12 kg
+    var sys, nid := PrepararNegociacaoAceiteUC15();
+    var aid := sys.negociacoes[nid].anuncioId;
+
+    // When: a Teresa tenta encomendar 0 kg e depois 13 kg
+    var ok0, err0, _, _ := sys.CriarEncomendaNegociada("teresa", nid, 0);
+    var ok13, err13, _, _ := sys.CriarEncomendaNegociada("teresa", nid, 13);
+    // Then: a quantidade tem de ser > 0 e nao pode exceder o stock
+    assert !ok0 && err0 == NgQuantidadeInvalida;
+    assert !ok13 && err13 == NgStockInsuficiente;
+
+    // When: o Joao, que nao negociou, tenta encomendar com este acordo
+    sys.RegistarUtilizador("joao", "Joao", Comprador, "");
+    sys.IniciarSessao("joao");
+    var okJ, errJ, _, _ := sys.CriarEncomendaNegociada("joao", nid, 1);
+    // Then: so o comprador da negociacao pode encomendar
+    assert !okJ && errJ == NgNaoParticipante;
+    assert sys.encomendas == map[];
+    assert sys.negociacoes[nid].estado == Aceite;
+
+    // When / Then: a Teresa encomenda exatamente os 12 kg disponiveis
+    var okT, errT, _, _ := sys.CriarEncomendaNegociada("teresa", nid, 12);
+    assert okT && errT == NgOk;
+    assert sys.anuncios[aid].qtdDisponivelKg == 0;
+  }
+
+  // Conflito UC01 <-> UC15: o anuncio expira (US-13.4) depois de o preco ser aceite
+  method {:timeLimit 120} Test_UC15_Conflito_AnuncioExpiraAposAceite()
+  {
+    // Given: a Teresa propos 1,00 EUR e o Antonio aceitou
+    var sys, aid := PrepararContextoUC15();
+    var okP, _, nidOpt := sys.ProporPreco("teresa", aid, 100);
+    assert okP && nidOpt.Some?;
+    var nid := nidOpt.value;
+    var okA, errA := sys.AceitarProposta("antonio", nid);
+    assert okA && errA == NgOk;
+
+    // When: passam 30 horas (relogio 40 > disponivelAte 34) e a Teresa tenta encomendar
+    sys.AvancarRelogioEExpirar(30);
+    assert sys.anuncios[aid].estado == Expirado;
+    var okE, errE, eidOpt, _ := sys.CriarEncomendaNegociada("teresa", nid, 2);
+
+    // Then: a encomenda e recusada porque o anuncio ja nao esta disponivel,
+    // e o acordo continua Aceite sem criar encomenda nem reservar stock
+    assert !okE && errE == NgAnuncioIndisponivel && eidOpt == None;
+    assert sys.encomendas == map[];
+    assert sys.negociacoes[nid].estado == Aceite;
+    assert sys.anuncios[aid].qtdDisponivelKg == 12;
+  }
+
+  // Conflito UC01 <-> UC15: o produtor retira o anuncio (US-12) depois do aceite
+  method {:timeLimit 120} Test_UC15_Conflito_AnuncioRetiradoAposAceite()
+  {
+    // Given: a Teresa propos 1,00 EUR e o Antonio aceitou
+    var sys, aid := PrepararContextoUC15();
+    var okP, _, nidOpt := sys.ProporPreco("teresa", aid, 100);
+    assert okP && nidOpt.Some?;
+    var nid := nidOpt.value;
+    var okA, errA := sys.AceitarProposta("antonio", nid);
+    assert okA && errA == NgOk;
+
+    // When: o Antonio retira o anuncio (ainda nao ha encomendas) e a Teresa tenta encomendar
+    assert sys.ProdutorAutenticado("antonio");
+    assert !sys.TemEncomendasAtivas(aid);
+    var okR, errR := sys.RetirarAnuncio("antonio", aid);
+    assert okR && errR == SemErro;
+    var okE, errE, eidOpt, _ := sys.CriarEncomendaNegociada("teresa", nid, 2);
+
+    // Then: a encomenda e recusada e nada muda
+    assert !okE && errE == NgAnuncioIndisponivel && eidOpt == None;
+    assert sys.encomendas == map[];
+    assert sys.negociacoes[nid].estado == Aceite;
+  }
+
+  // Parte 1 do cenario integrado (UC01 + UC15): o Antonio publica 12 kg de
+  // laranjas a 1,20 EUR/kg, a Teresa propoe 1,00 EUR/kg, o Antonio aceita e a
+  // Teresa encomenda 3 kg ao preco acordado. Fica num metodo proprio para o
+  // verificador provar cada parte em separado (sem isto excede o tempo).
+  method {:timeLimit 200} PrepararEncomendaNegociadaIntegracao()
+    returns (sys: WasteMeNot, aid: AnuncioId, nid: NegociacaoId, eid: EncomendaId)
+    ensures fresh(sys) && sys.Valid()
+    ensures aid in sys.anuncios && sys.anuncios[aid].qtdDisponivelKg == 9
+    ensures nid in sys.negociacoes && sys.negociacoes[nid].estado == Encomendada
+    ensures eid in sys.encomendas
+    ensures sys.encomendas[eid].precoAcordadoCentimos == 100
+    ensures sys.encomendas[eid].compradorId == "teresa" &&
+      sys.encomendas[eid].produtorId == "antonio" &&
+      sys.encomendas[eid].transportadorId == None &&
+      sys.encomendas[eid].estado == Pendente
+    ensures "antonio" in sys.utilizadores && "teresa" in sys.utilizadores && "rui" in sys.utilizadores
+    ensures sys.utilizadores["rui"].papel == Transporte
+    ensures sys.utilizadores["antonio"].somaEstrelas == 0 && sys.utilizadores["antonio"].totalAvaliacoes == 0
+    ensures sys.utilizadores["teresa"].somaEstrelas == 0 && sys.utilizadores["teresa"].totalAvaliacoes == 0
+    ensures "antonio" in sys.sessoesAtivas && "teresa" in sys.sessoesAtivas
+    ensures sys.avaliacoes == map[]
+  {
+    // Given: Antonio, Teresa e Rui registados e com sessao iniciada
+    sys := PrepararUtilizadoresUC10();
+
+    // When (UC01): o Antonio publica 12 kg de laranjas a 1,20 EUR/kg
+    var okProduto, erroProduto := sys.ConfirmarOuCorrigirProdutoEQuantidade("antonio", "laranjas", 12);
+    assert okProduto && erroProduto == SemErro;
+    var okPreco, erroPreco := sys.DefinirPreco("antonio", 120);
+    assert okPreco && erroPreco == SemErro;
+    assert sys.ProdutorAutenticado("antonio");
+    assert ModoRecolhaValido(NaQuinta, sys.utilizadores["antonio"].localQuinta);
+    assert TaxaEntregaValida(false, 0);
+    assert DataLimiteValida(34, sys.relogioAtual);
+    var okRecolha, erroRecolha := sys.DefinirRecolhaEValidade("antonio", NaQuinta, false, 0, 34);
+    assert okRecolha && erroRecolha == SemErro;
+    var okPub, _, aidOpt := sys.PublicarAnuncio("antonio", true);
+    // Then (UC01): o anuncio fica Ativo e visivel aos compradores
+    assert okPub && aidOpt.Some?;
+    aid := aidOpt.value;
+    assert AnuncioVisivelACompradores(sys.anuncios[aid], sys.relogioAtual);
+
+    // When (UC15): a Teresa propoe 1,00 EUR/kg, o Antonio aceita e a Teresa encomenda 3 kg
+    var okProp, erroProp, nidOpt := sys.ProporPreco("teresa", aid, 100);
+    assert okProp && erroProp == NgOk && nidOpt.Some?;
+    nid := nidOpt.value;
+    var okAce, erroAce := sys.AceitarProposta("antonio", nid);
+    assert okAce && erroAce == NgOk;
+    var okEnc, erroEnc, eidOpt, precoOpt := sys.CriarEncomendaNegociada("teresa", nid, 3);
+    assert okEnc && erroEnc == NgOk && eidOpt.Some?;
+    eid := eidOpt.value;
+
+    // Then (UC15): a encomenda fica ao preco acordado e o stock baixa 3 kg
+    assert precoOpt == Some(100);
+  }
+
+  // ==========================================================================
+  // 6c. CENARIO INTEGRADO UC01 -> UC15 -> UC10 (interacao entre funcionalidades)
+  // ==========================================================================
+  // Tutorial 3, Requisito 3: as tres funcionalidades partilham o mesmo modelo.
+  // Este cenario percorre a cadeia completa e prova que funcionam em sequencia
+  // mantendo Valid(): o Antonio publica (UC01), a Teresa propoe 1,00 EUR e o
+  // Antonio aceita (UC15, fluxo principal), a encomenda e entregue pelo Rui e
+  // a Teresa e o Antonio avaliam-se (UC10, fluxo principal e cenario 3).
+  method {:timeLimit 200} Test_Integracao_PublicarNegociarEncomendarEAvaliar()
+  {
+    // Given (UC01 + UC15): anuncio publicado, preco de 1,00 EUR aceite e 3 kg encomendados
+    var sys, aid, nid, eid := PrepararEncomendaNegociadaIntegracao();
+    assert sys.encomendas[eid].precoAcordadoCentimos == 100;
+    assert sys.anuncios[aid].qtdDisponivelKg == 9;
+    assert sys.negociacoes[nid].estado == Encomendada;
+
+    // When (UC10): o Rui entrega a encomenda e a Teresa e o Antonio avaliam-se
+    sys.AtribuirTransportador(eid, "rui");
+    sys.MarcarEncomendaConfirmada(eid);
+    sys.MarcarEncomendaEntregue(eid);
+    var okAv1, erroAv1, _ := sys.RegistarAvaliacao("teresa", "antonio", eid, 5, "Bom preco e fruta fresca");
+    var okAv2, erroAv2, _ := sys.RegistarAvaliacao("antonio", "teresa", eid, 4, "");
+
+    // Then (UC10): as duas avaliacoes ficam registadas e as medias atualizadas,
+    // sobre a encomenda feita ao preco negociado
+    assert okAv1 && erroAv1 == AvOk && okAv2 && erroAv2 == AvOk;
+    assert sys.utilizadores["antonio"].somaEstrelas == 5 && sys.utilizadores["antonio"].totalAvaliacoes == 1;
+    assert sys.utilizadores["teresa"].somaEstrelas == 4 && sys.utilizadores["teresa"].totalAvaliacoes == 1;
+    assert sys.encomendas[eid].estado == Entregue;
+    assert sys.encomendas[eid].precoAcordadoCentimos == 100;
     assert sys.Valid();
   }
 
@@ -2687,6 +3140,8 @@ module WasteMeNotSpec {
     ensures "antonio" in sys.sessoesAtivas &&
       "teresa" in sys.sessoesAtivas && "rui" in sys.sessoesAtivas
     ensures sys.avaliacoes == map[]
+    ensures sys.anuncios == map[] && sys.encomendas == map[] && sys.negociacoes == map[]
+    ensures sys.rascunhos == map[]
   {
     sys := new WasteMeNot(10);
     sys.RegistarUtilizador("antonio", "Antonio", Produtor, "Quinta do Vale");
@@ -2935,6 +3390,12 @@ module WasteMeNotSpec {
     Test_UC15_RejeitarMantemEncomendaAoPrecoListado();
     Test_UC15_DesistenciaDoComprador();
     Test_UC15_ValidacaoDePrecoTurnoESessao();
+    Test_UC15_Negativos_PapelEParticipante();
+    Test_UC15_Negativos_QuantidadeStockEParticipante();
+    Test_UC15_Conflito_AnuncioExpiraAposAceite();
+    Test_UC15_Conflito_AnuncioRetiradoAposAceite();
+    Test_Integracao_PublicarNegociarEncomendarEAvaliar();
+    print "Waste me Not (UC01 -> UC15 -> UC10): cenario integrado executado e verificado!\n";
     print "Waste me Not (UC15 Negociar preco): todos os cenarios BDD executados e verificados!\n";
     print "Waste me Not (UC10 Avaliar): todos os cenarios BDD de UC10 executados e verificados!\n";
     print "Waste me Not (UC01 Criar Anuncio): todos os 14 cenarios BDD executados e verificados com sucesso!\n";

@@ -6,28 +6,30 @@ Trabalho do Entregável 3 de Requisitos e Especificação de Software 2026 (Coim
 
 ## O que está aqui
 
-Duas funcionalidades críticas do Entregável 2, especificadas por contratos (pré-condições, pós-condições e invariantes) e verificadas com o Dafny:
+Três funcionalidades críticas do Entregável 2, especificadas por contratos (pré-condições, pós-condições e invariantes) e verificadas com o Dafny, sobre um modelo de dados partilhado:
 
-1. **Encomendar:** a quantidade encomendada nunca excede a disponível e o pagamento fica retido até o comprador receber.
-2. **Pagamento:** o valor é libertado ao produtor quando o comprador marca a encomenda como recebida, e devolvido se o produtor recusa, cancela ou não responde em 24 horas.
-
-> As duas funcionalidades estão sujeitas à confirmação do grupo.
+1. **UC01 — Criar anúncio:** um anúncio só é publicado completo, com quantidade e preço válidos, e nunca fica ativo depois de expirar.
+2. **UC10 — Avaliar:** só se avalia uma encomenda entregue, entre participantes, com nota de 1 a 5 e sem repetições; a média mantém-se coerente.
+3. **UC15 — Negociar preço:** as partes respondem à vez, há no máximo uma negociação aberta por anúncio e comprador, e a encomenda usa o preço aceite.
 
 ## Como verificar
 
-Requer o [Dafny](https://dafny.org) (extensão para VS Code ou linha de comandos).
+Requer o [Dafny](https://dafny.org) 4.11.0 (extensão para VS Code ou linha de comandos).
 
 ```
-dafny verify <ficheiro>.dfy
+dafny verify src/WasteMeNot.dfy
+dafny run src/WasteMeNot.dfy
 ```
 
-Só conta como entrega o que passa no verificador sem erros.
+Resultado esperado da verificação: `108 verified, 0 errors` (cerca de 35 s). O programa corre 33 cenários: 14 do UC01, 8 do UC10, 10 do UC15 e um cenário integrado UC01 → UC15 → UC10.
 
 ## Estrutura
 
-- `src/`: código Dafny (modelo, contratos, implementação e testes com `assert`)
-- `docs/`: relatório em PDF (escolha das funcionalidades, rastreabilidade inversa, reflexão sobre IA e conclusão)
+- `src/WasteMeNot.dfy`: modelo, contratos, implementação e cenários BDD com `assert`
+- `docs/`: notas de trabalho de cada funcionalidade e guia do modelo partilhado
+
+O relatório final é entregue em PDF, junto com esta pasta.
 
 ## Ramos
 
-O desenvolvimento faz-se em ramos e funde-se tudo em `main` antes da entrega.
+O desenvolvimento fez-se em ramos, integrados em `main`.
