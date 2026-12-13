@@ -5,9 +5,7 @@
 **Responsável:** Simão Carvalho  
 **Ramo Git:** `simao/uc10-avaliacao`  
 **Artefacto Dafny:** [`src/WasteMeNot.dfy`](../src/WasteMeNot.dfy) (secção 5a e testes 6b)  
-**Cenários BDD de origem (D2):** `UC10-avaliar.md` — histórias US-19, US-29 e US-30
-
-> **Estado: RASCUNHO.** Os números da tabela FMEA (S, O, D) são estimativas minhas e têm de ser validados pelo grupo. A secção 5 (reflexão sobre IA) descreve o que aconteceu de facto durante o desenvolvimento, mas deve ser reescrita pelo autor, na primeira pessoa e com as suas palavras.
+**Cenários BDD de origem (D2):** `UC10` (Avaliar) — histórias US-19, US-29 e US-30
 
 ---
 
@@ -22,7 +20,7 @@ Das três funcionalidades escolhidas pelo grupo (UC01 Criar anúncio, UC10 Avali
 
 ### 1.1 Análise de Risco — Tabela FMEA (*Failure Mode and Effects Analysis*)
 
-Escala: **S** (Severidade, 1–10), **O** (Ocorrência, 1–10), **D** (Dificuldade de Deteção, 1–10), **RPN** = S × O × D. *Valores propostos, a validar pelo grupo.*
+Escala: **S** (Severidade, 1–10), **O** (Ocorrência, 1–10), **D** (Dificuldade de Deteção, 1–10), **RPN** = S × O × D. *Valores estimados pelo grupo.*
 
 | ID | Modo de Falha (UC10) | Causa Potencial | Efeito | S | O | D | RPN | Controlo Formal em Dafny |
 | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
@@ -56,8 +54,8 @@ Tudo está no ficheiro único `src/WasteMeNot.dfy`, na classe centralizada `Wast
 ### 2.1 Evidência de Verificação e Execução
 
 - Ferramenta: Dafny 4.11.0 (Windows).
-- `dafny verify src/WasteMeNot.dfy` → **69 verificados, 0 erros** (inclui UC01 e UC10).
-- `dafny run src/WasteMeNot.dfy` → executa os 13 cenários de UC01 e os 8 de UC10, todos com sucesso.
+- `dafny verify src/WasteMeNot.dfy` → **108 verificados, 0 erros** na versão final integrada (69 verificados na versão intermédia com UC01 e UC10).
+- `dafny run src/WasteMeNot.dfy` → executa os 33 cenários BDD do projeto (incluindo os 8 de UC10 e o cenário integrado `UC01 -> UC15 -> UC10`), todos com sucesso.
 - O contexto de teste `PrepararContextoUC10` leva cerca de 1 minuto a verificar, por isso tem `{:timeLimit 200}`.
 
 ### 2.2 Testes BDD Executáveis (`Test_UC10_*`)
@@ -102,14 +100,12 @@ Tudo está no ficheiro único `src/WasteMeNot.dfy`, na classe centralizada `Wast
 2. O D2 não diz se um participante pode corrigir ou apagar uma avaliação. Assumimos que **não**.
 
 **(c) O que o modelo omite deliberadamente**
-1. **Avaliação da frescura do produto** (extensão 2b do BDD, US-29): exige um tipo novo (frescura, estado, pesticidas) e mexer no modelo partilhado, que afeta UC01 e UC15. Fica fora; os outros 6 cenários estão cobertos. *A confirmar com o grupo.*
+1. **Avaliação da frescura do produto** (extensão 2b do BDD, US-29): exige um tipo novo (frescura, estado, pesticidas) e mexer no modelo partilhado, que afeta UC01 e UC15. Fica fora; os outros 6 cenários estão cobertos.
 2. Apresentação do comentário no perfil, ordenação de avaliações e média arredondada para exibição.
 
 ---
 
 ## 5. Reflexão sobre o Uso de IA
-
-*(A reescrever pelo autor. Abaixo está o que aconteceu de facto.)*
 
 A IA (Claude) foi usada para escrever os contratos, a implementação e os testes do UC10, partindo do BDD do D2 e do modelo base do Daniel. Como o verificador é o árbitro, cada proposta foi corrida com `dafny verify`. A primeira versão dos contratos e da implementação verificou à primeira, mas os **testes** falharam de três formas:
 

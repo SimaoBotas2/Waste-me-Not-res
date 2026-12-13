@@ -78,19 +78,21 @@ Seguindo integralmente o *Tutorial 3 (From BDD to Dafny v1.1)* e as aulas de *Pr
 
 ### 2.1 Evidência de Verificação e Execução (Dafny 4.11.0 + Z3 4.12.1)
 
-O ficheiro [`src/WasteMeNot.dfy`](../src/WasteMeNot.dfy) foi verificado estaticamente com **Dafny 4.11.0** e **Z3 4.12.1** sem erros nem avisos, e traduzido para Python executável (conforme o Passo 4 do *Tutorial 3*) para confirmar a execução integral de `Main()`:
+O ficheiro [`src/WasteMeNot.dfy`](../src/WasteMeNot.dfy) foi verificado estaticamente com **Dafny 4.11.0** e **Z3 4.12.1** sem erros nem avisos, e traduzido para Python executável (conforme o Passo 4 do *Tutorial 3*) para confirmar a execução integral de `Main()`. Na versão inicial só com o UC01, o verificador registou `50 verified, 0 errors`; após a integração de UC10 e UC15 no ramo `main`, o ficheiro final verifica integralmente com `108 verified, 0 errors` e executa os 33 cenários BDD:
 
 ```text
 $ dafny verify src/WasteMeNot.dfy
-Dafny program verifier finished with 50 verified, 0 errors
+Dafny program verifier finished with 108 verified, 0 errors
 
-$ dafny translate py --include-runtime src/WasteMeNot.dfy
-$ python WasteMeNot-py/__main__.py
+$ dafny run src/WasteMeNot.dfy
+Waste me Not (UC01 -> UC15 -> UC10): cenario integrado executado e verificado!
+Waste me Not (UC15 Negociar preco): todos os cenarios BDD executados e verificados!
+Waste me Not (UC10 Avaliar): todos os cenarios BDD de UC10 executados e verificados!
 Waste me Not (UC01 Criar Anuncio): todos os 14 cenarios BDD executados e verificados com sucesso!
 ```
 
 **Falhas de verificação detetadas pelo provador como *feedback* de especificação (Semana 12):**
-Durante o desenvolvimento da prova, o verificador Dafny identificou quatro lacunas subtis de especificação antes de atingir `50 verified, 0 errors`:
+Durante o desenvolvimento da prova inicial do UC01, o verificador Dafny identificou quatro lacunas subtis de especificação antes de atingir `50 verified, 0 errors`:
 1. **Ordem de boa-formação em pós-condições (`DescartarAnuncioOffline` e `RetirarAnuncio`):** o acesso `anuncios[anuncioId]` surgia antes de `anuncioId in anuncios`, exigindo guarda explícita de domínio antes da indexação do mapa.
 2. **Enquadramento (*framing*) de ciclo `while` sob `modifies this` (`AvancarRelogioEExpirar`):** o provador assinalou que, sem invariantes de fronteira explícitos no ciclo (ex.: `invariant utilizadores == old(utilizadores)`), um ciclo num método com `modifies this` pode arbitrariamente alterar qualquer campo de `this`.
 3. **Contratos parciais de atualização de mapa e testemunha existencial:** `RegistarUtilizador`, `CriarEncomendaPendente` e os passos do rascunho precisaram de pós-condições exatas de atualização de mapa (`m == old(m)[k := v]`) e de uma testemunha `assert` explícita para o quantificador existencial de `TemEncomendasAtivas`.
@@ -176,4 +178,4 @@ A tabela seguinte traduz **cada cláusula formal** de `src/WasteMeNot.dfy` de vo
 ### (c) O que o modelo omite deliberadamente
 1. **Requisitos não-funcionais de tempo real e usabilidade:** o critério `US-01.3` (*«publicado em menos de um minuto»*) é um atributo de qualidade de interface/desempenho (tratado na Semana 14 com cenários de Bass), fora do âmbito de correção funcional em Dafny.
 2. **Processamento real de imagem (`UC02`) e localização geográfica/GPS:** abstraídos respetivamente por `datatype SugestaoFoto` (equivalente à Camada Anti-Corrupção do DDD) e pelo predicado observável `AnuncioVisivelACompradores`.
-3. **Métodos operacionais de `UC10` (Simão) e `UC15` (João):** os tipos, campos de estado e invariantes base (`[I2]`, `[I7]`, `[I8]`, `[I9]`) já estão integrados em `src/WasteMeNot.dfy`; os respetivos métodos e testes serão integrados na etapa partilhada *«Juntar tudo e verificar»* após conclusão dos ramos dos colegas.
+3. **Métodos operacionais de `UC10` (Simão) e `UC15` (João):** os tipos, campos de estado e invariantes base (`[I2]`, `[I7]`, `[I8]`, `[I9]`) do modelo partilhado serviram de base à integração completa de UC10 e UC15 na versão final de `src/WasteMeNot.dfy`.

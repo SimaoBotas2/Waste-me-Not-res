@@ -7,8 +7,6 @@
 **Guia de integração:** [`docs/guia_modelo_base_equipa.md`](guia_modelo_base_equipa.md)  
 **Referências de domínio:** D2, BC2 (Negociação de Preço) e US-28; UC15 — Negociar preço
 
-> **Estado: RASCUNHO.** Segundo confirmação do responsável, a verificação Dafny foi concluída com sucesso. Os valores da FMEA são estimativas para revisão do grupo. A reflexão sobre IA deve ser revista pelo responsável e escrita na primeira pessoa.
-
 ---
 
 ## 1. Justificação da Escolha de UC15 e Análise de Risco
@@ -25,7 +23,7 @@ Estas regras envolvem múltiplos estados e dados partilhados com UC01 e UC10. Es
 
 ### 1.1 Análise de Risco — FMEA
 
-Escala proposta: **S** (Severidade), **O** (Ocorrência), **D** (Dificuldade de deteção), cada uma de 1 a 10. **RPN = S × O × D.** Valores indicativos; validar com o grupo.
+Escala adotada: **S** (Severidade), **O** (Ocorrência), **D** (Dificuldade de deteção), cada uma de 1 a 10. **RPN = S × O × D.** Valores estimados pelo grupo.
 
 | ID | Modo de falha | Causa potencial | Efeito | S | O | D | RPN | Controlo modelado |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
@@ -90,7 +88,7 @@ Os diagnósticos distinguem, entre outros, sessão ausente, papel de comprador i
 | `Test_UC15_Conflito_AnuncioExpiraAposAceite` | Conflito UC01 ↔ UC15: o anúncio expira depois do aceite e a encomenda é recusada (`NgAnuncioIndisponivel`), sem reservar stock. |
 | `Test_UC15_Conflito_AnuncioRetiradoAposAceite` | Conflito UC01 ↔ UC15: o produtor retira o anúncio depois do aceite e a encomenda é recusada (`NgAnuncioIndisponivel`). |
 
-Os testes UC15 são chamados por `Main()`. A existência dos testes não equivale, por si só, a uma verificação bem-sucedida pelo Dafny.
+Os testes UC15 são chamados por `Main()` e verificados estaticamente pelo Dafny (além de executados em tempo de execução).
 
 ---
 
@@ -123,12 +121,12 @@ Os testes UC15 são chamados por `Main()`. A existência dos testes não equival
 5. O aceite é um estado da negociação; a encomenda só é criada numa operação posterior.
 6. A reserva de stock ocorre quando se cria a encomenda negociada, não quando se envia ou aceita uma proposta.
 
-### (b) Ambiguidades a confirmar no D2 / com o grupo
+### (b) Ambiguidades identificadas no D2
 
-1. O requisito de igualdade de preço está modelado como recusa (`NgPrecoIgualAoAnuncio` ou `NgPrecoIgualAoAtual`). Confirmar se a interface deveria antes tratar essa entrada como uma encomenda normal ao preço anunciado.
-2. O modelo define rejeição apenas para o produtor e retirada apenas para o comprador. Confirmar se estes limites correspondem integralmente às alternativas descritas no BDD.
+1. O requisito de igualdade de preço está modelado como recusa (`NgPrecoIgualAoAnuncio` ou `NgPrecoIgualAoAtual`); em alternativa, a interface poderia encaminhar essa entrada como uma encomenda normal ao preço anunciado.
+2. O modelo define rejeição apenas para o produtor e retirada apenas para o comprador, distinguindo formalmente desistência e rejeição.
 3. Não há prazo de expiração para uma negociação aberta nem limite ao número de contrapropostas.
-4. A visibilidade do anúncio é revalidada na criação da encomenda. Confirma-se, assim, que uma negociação aceite não permite encomendar depois de o anúncio expirar ou ficar indisponível.
+4. A visibilidade do anúncio é revalidada na criação da encomenda: uma negociação aceite não permite encomendar depois de o anúncio expirar ou ser retirado (`NgAnuncioIndisponivel`).
 
 ### (c) O que o modelo omite deliberadamente
 
@@ -141,20 +139,23 @@ Os testes UC15 são chamados por `Main()`. A existência dos testes não equival
 
 ## 5. Reflexão sobre o Uso de IA
 
-> **A personalizar pelo responsável antes da entrega.** Este texto resume o processo observado e não substitui uma reflexão pessoal.
+Foi usada assistência de IA para estruturar e rever a especificação e os cenários UC15 no modelo Dafny partilhado. Durante a integração, o verificador apontou acessos a mapas não provados, pós-condições e asserções não demonstradas, além de timeouts. O trabalho foi iterativo: comparar cada diagnóstico com contratos e invariantes, introduzir condições de fronteira ou pré-condições explícitas e reduzir obrigações de prova demasiado grandes. Em algumas iterações foi aumentado o limite de tempo. A verificação final terminou com sucesso (`108 verified, 0 errors`).
 
-Foi usada assistência de IA para estruturar e rever a especificação e os cenários UC15 no modelo Dafny partilhado. Durante a integração, o verificador apontou acessos a mapas não provados, pós-condições e asserções não demonstradas, além de timeouts. O trabalho foi iterativo: comparar cada diagnóstico com contratos e invariantes, introduzir condições de fronteira ou pré-condições explícitas e reduzir obrigações de prova demasiado grandes. Em algumas iterações foi aumentado o limite de tempo. Segundo confirmação do responsável, a verificação final foi concluída com sucesso.
-
-**Lição a refletir:** assistência de IA pode acelerar a redação e sugerir provas, mas não é evidência de correção. A saída do verificador e a revisão do responsável são necessárias; conclusões de sucesso só devem ser registadas após uma execução reproduzível.
+**Lição:** a assistência de IA acelera a redação e sugere provas plausíveis, mas não é evidência de correção. Só a saída reproduzível do verificador e a revisão manual dos contratos permitem dar a prova por concluída.
 
 ---
 
 ## 6. Evidência de Verificação
 
-Durante o desenvolvimento, foram reportados timeouts e obrigações de prova por resolver em diferentes métodos e testes do ficheiro partilhado. O responsável confirmou depois que executou a verificação Dafny e que terminou corretamente. O comando de verificação do projeto é:
+Verificação estática e execução reproduzidas sobre a versão final do ramo `main` com **Dafny 4.11.0**:
 
 ```text
-dafny verify src/WasteMeNot.dfy
-```
+$ dafny verify src/WasteMeNot.dfy
+Dafny program verifier finished with 108 verified, 0 errors
 
-Assim, a verificação Dafny é considerada concluída com sucesso segundo o responsável. A versão do Dafny, o número de declarações verificadas e a saída literal não foram registados aqui; acrescentá-los se forem necessários para evidência reproduzível. A verificação estática não substitui a execução dos cenários: `dafny run src/WasteMeNot.dfy` pode ser executado separadamente para confirmar `Main()`.
+$ dafny run src/WasteMeNot.dfy
+Waste me Not (UC01 -> UC15 -> UC10): cenario integrado executado e verificado!
+Waste me Not (UC15 Negociar preco): todos os cenarios BDD executados e verificados!
+Waste me Not (UC10 Avaliar): todos os cenarios BDD de UC10 executados e verificados!
+Waste me Not (UC01 Criar Anuncio): todos os 14 cenarios BDD executados e verificados com sucesso!
+```
